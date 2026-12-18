@@ -2,6 +2,9 @@ English | [Français](README.fr.md)
 
 # Milvago OS, an immutable Debian desktop for browser-and-AI work
 
+> **Beta.** Everything in MilvagoOS is beta: it works in our tests (virtual machines), it is not
+> ready for production fleets, and it will have rough edges. See [Status and known limits](#status-and-known-limits).
+
 **Immutable workstation operating system, focused on the browser, AI and security**, based on
 Debian 13 (trixie).
 A minimal Wayland desktop with a "liquid glass" look, where AI assistants (Claude, ChatGPT, Gemini, Mistral Vibe)
