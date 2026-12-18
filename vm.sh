@@ -18,6 +18,7 @@
 #   cpu:MODEL        the next boot: this QEMU processor model in place of the host's (Westmere has no AVX)
 #   mem:MIB smp:N    the next boot: this much memory and this many processors (4096 and 4 otherwise)
 #   tpm              the next boot: with a software TPM 2.0 (swtpm), its memory kept between starts
+#   usb  unusb       plug in / pull out a 64 MiB FAT USB stick (kept in the test volume)
 #   debug            machine off: make the installed disk open a root shell on the
 #                    serial port at its next starts (a test aid, never in the image)
 #   sh               run $VM_CMD in that shell, print what comes back within $VM_WAIT s
@@ -140,6 +141,15 @@ for s in "$@"; do
         click:*) xy=${s#click:}; click "${xy%x*}" "${xy#*x}" ;;
         shot:*) mon "screendump /out/shot-${s#shot:}.png -f png"; sleep 1; echo "screenshot ${s#shot:}" ;;
         inspect) inspect ;;
+        usb)
+            if [[ ! -f /vm/usb.img ]]; then
+                command -v mkfs.vfat > /dev/null || apt-get install -y -qq dosfstools > /dev/null
+                truncate -s 64M /vm/usb.img && mkfs.vfat -n TESTSTICK /vm/usb.img > /dev/null
+            fi
+            mon "drive_add 0 if=none,id=usb1,file=/vm/usb.img,format=raw"
+            mon "device_add usb-storage,id=stick,drive=usb1"
+            ;;
+        unusb) mon "device_del stick" ;;
         tpm) TPM=1 ;;                # the next boot gets a software TPM 2.0
         mem:*) MEM=${s#mem:} ;;      # the next boot gets this much memory, in MiB
     smp:*) SMP=${s#smp:} ;;      # ... and this many processors

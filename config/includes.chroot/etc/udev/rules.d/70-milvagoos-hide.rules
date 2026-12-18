@@ -1,0 +1,9 @@
+# After 60-persistent-storage, which reads the file system types and names.
+# What the file manager must not offer to open: this machine's own partitions
+# (milvagoos-install names them), the running system image and its dm-verity
+# hash tree (loop devices, and the sealed device made from them), and a floppy
+# drive, which only virtual machines still have.
+ENV{ID_PART_ENTRY_NAME}=="milvagoos-*", ENV{UDISKS_IGNORE}="1"
+KERNEL=="loop*", ENV{ID_FS_TYPE}=="squashfs|DM_verity_hash", ENV{UDISKS_IGNORE}="1"
+ENV{DM_NAME}=="*-verity", ENV{UDISKS_IGNORE}="1"
+KERNEL=="fd[0-9]*", ENV{UDISKS_IGNORE}="1"
