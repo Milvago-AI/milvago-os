@@ -44,6 +44,15 @@ window { background: transparent; }
     background: transparent;
 }
 #dot.running { background: #@ACCENT@; }
+/* Right of the launchers, after a line: the minimized windows, under their
+   app's icon, a dash where a launcher has its dot. */
+#capsule separator {
+    min-width: 1px;
+    margin: 8px 2px 12px;
+    background: alpha(#@TEXT@, 0.25);
+}
+#capsule button.minimized image { opacity: 0.85; }
+#dot.minimized { min-width: 12px; border-radius: 2px; background: alpha(#@TEXT@, 0.55); }
 /* Under the capsule: its margin to the screen's edge, and what brings a
    hidden dock back under the pointer. */
 #edge { min-height: 10px; }

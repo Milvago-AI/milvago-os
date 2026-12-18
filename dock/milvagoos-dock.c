@@ -5,27 +5,31 @@
 // the entry its right-click menu shows, in the session's language.
 // Its launchers are the ones chosen at install, one launcher file per line of
 // /etc/milvagoos/dock. A dot under an app that has a window open; a click
-// brings that window to the front (back from the taskbar too), or starts the
+// brings its windows to the front, minimized ones included, or starts the
 // app when none is open; a right click offers a new window. A click makes the
 // icon bounce: until the app's window opens when it starts it, once otherwise.
 // No name over the icons.
+// A minimized window waits right of the launchers, after a separator, under
+// its app's icon; a click puts it back where it was. No picture of the
+// window: the compositor draws none of a minimized one.
 // The windows stop above it. With --autohide (Settings) it stays out of the
 // way: a strip at the bottom of the screen brings it back under the pointer,
 // and it slides away when the pointer leaves.
-// Which windows are open: the compositor's list of them (wlrctl, which reads
-// it as the menu bar's taskbar does), asked every second.
-// ponytail: one wlrctl per second; the foreign-toplevel protocol spoken here
-// is the upgrade if that ever shows in the processor's load.
+// Which windows are open, and which are minimized: the compositor tells, as
+// they change (the wlr foreign-toplevel protocol, which Wayfire's
+// foreign-toplevel plugin speaks; its description is fetched by build.sh).
 // Built in the build container (dock/build.sh), never in the image.
 #include <string.h>
 #include <gtk/gtk.h>
 #include <gio/gdesktopappinfo.h>
 #include <gtk-layer-shell.h>
+#include <gdk/gdkwayland.h>
+#include "wlr-foreign-toplevel-management-unstable-v1-client-protocol.h"
 
 typedef struct {
     GDesktopAppInfo *info;
     char *key;      // what its windows are called, in lower case
-    char *app_id;   // what an open one is called right now, NULL if none
+    gboolean open;  // one of its windows is there
     GtkWidget *image;
     GtkWidget *dot;
     GtkWidget *menu;
@@ -85,47 +89,92 @@ static void bounce(Launcher *l, gboolean until_open) {
     l->bounce_timer = g_timeout_add(until_open ? 8000 : 700, bounce_over, l);
 }
 
-static void focus(const char *app_id) {
-    char *match = g_strdup_printf("app_id:%s", app_id);
-    char *argv[] = {"wlrctl", "toplevel", "focus", match, NULL};
-    g_spawn_async(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL,
-        NULL, NULL, NULL, NULL);
-    g_free(match);
+// The windows, as the compositor tells them: one Toplevel each, its new
+// state applied at each "done".
+typedef struct {
+    struct zwlr_foreign_toplevel_handle_v1 *handle;
+    char *app_id;
+    gboolean minimized, minimized_next;
+    GtkWidget *button;   // its entry right of the separator, while minimized
+} Toplevel;
+
+static GPtrArray *toplevels;
+static GtkWidget *separator, *minimized_box;
+static struct wl_display *display;
+static struct wl_seat *seat;
+
+static gboolean is_of(Toplevel *t, Launcher *l) {
+    if (t->app_id == NULL) {
+        return FALSE;
+    }
+    char *key = g_ascii_strdown(t->app_id, -1);
+    gboolean same = strcmp(key, l->key) == 0;
+    g_free(key);
+    return same;
 }
 
-// The open windows, one "APP_ID: TITLE" line each: the dots follow.
-static gboolean poll_windows(gpointer data) {
-    (void)data;
-    char *argv[] = {"wlrctl", "toplevel", "list", NULL};
-    char *out = NULL;
-    if (!g_spawn_sync(NULL, argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL,
-            NULL, NULL, &out, NULL, NULL, NULL)) {
-        return G_SOURCE_CONTINUE;
+// Back on screen, in front.
+static void show(Toplevel *t) {
+    if (t->minimized) {
+        zwlr_foreign_toplevel_handle_v1_unset_minimized(t->handle);
     }
-    for (guint i = 0; i < launchers->len; i++) {
-        Launcher *l = g_ptr_array_index(launchers, i);
-        g_clear_pointer(&l->app_id, g_free);
+    if (seat != NULL) {
+        zwlr_foreign_toplevel_handle_v1_activate(t->handle, seat);
     }
-    char **lines = g_strsplit(out, "\n", -1);
-    for (char **line = lines; *line != NULL; line++) {
-        const char *sep = strstr(*line, ": ");
-        char *id = sep != NULL ? g_strndup(*line, sep - *line) : g_strdup(*line);
-        char *key = g_ascii_strdown(id, -1);
-        for (guint i = 0; i < launchers->len; i++) {
-            Launcher *l = g_ptr_array_index(launchers, i);
-            if (l->app_id == NULL && *key != '\0' && strcmp(key, l->key) == 0) {
-                l->app_id = g_strdup(id);
-            }
+    wl_display_flush(display);
+}
+
+static void show_app(Launcher *l) {
+    for (guint i = 0; i < toplevels->len; i++) {
+        Toplevel *t = g_ptr_array_index(toplevels, i);
+        if (is_of(t, l)) {
+            show(t);
         }
-        g_free(key);
-        g_free(id);
     }
-    g_strfreev(lines);
-    g_free(out);
+}
+
+static void on_minimized_clicked(GtkButton *button, Toplevel *t) {
+    (void)button;
+    show(t);
+}
+
+// A window's icon: its app's launcher in the dock, else the launcher
+// installed under its name, else none (a plain one).
+static GIcon *icon_of(Toplevel *t) {
     for (guint i = 0; i < launchers->len; i++) {
         Launcher *l = g_ptr_array_index(launchers, i);
+        if (is_of(t, l)) {
+            GIcon *icon = g_app_info_get_icon(G_APP_INFO(l->info));
+            return icon != NULL ? g_object_ref(icon) : NULL;
+        }
+    }
+    if (t->app_id == NULL) {
+        return NULL;
+    }
+    char *name = g_strconcat(t->app_id, ".desktop", NULL);
+    GDesktopAppInfo *info = g_desktop_app_info_new(name);
+    g_free(name);
+    if (info == NULL) {
+        return NULL;
+    }
+    GIcon *icon = g_app_info_get_icon(G_APP_INFO(info));
+    if (icon != NULL) {
+        g_object_ref(icon);
+    }
+    g_object_unref(info);
+    return icon;
+}
+
+// The dots, and the minimized windows' entries, after a change.
+static void refresh(void) {
+    for (guint i = 0; i < launchers->len; i++) {
+        Launcher *l = g_ptr_array_index(launchers, i);
+        l->open = FALSE;
+        for (guint j = 0; j < toplevels->len && !l->open; j++) {
+            l->open = is_of(g_ptr_array_index(toplevels, j), l);
+        }
         GtkStyleContext *style = gtk_widget_get_style_context(l->dot);
-        if (l->app_id != NULL) {
+        if (l->open) {
             gtk_style_context_add_class(style, "running");
             if (gtk_style_context_has_class(gtk_widget_get_style_context(l->image), "launching")) {
                 stop_bounce(l);
@@ -134,8 +183,135 @@ static gboolean poll_windows(gpointer data) {
             gtk_style_context_remove_class(style, "running");
         }
     }
-    return G_SOURCE_CONTINUE;
+    gboolean any = FALSE;
+    for (guint i = 0; i < toplevels->len; i++) {
+        Toplevel *t = g_ptr_array_index(toplevels, i);
+        if (t->minimized && t->button == NULL) {
+            GIcon *icon = icon_of(t);
+            GtkWidget *image = icon != NULL ? gtk_image_new_from_gicon(icon, GTK_ICON_SIZE_DIALOG)
+                                            : gtk_image_new_from_icon_name("application-x-executable", GTK_ICON_SIZE_DIALOG);
+            g_clear_object(&icon);
+            gtk_image_set_pixel_size(GTK_IMAGE(image), 52);
+            GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+            gtk_container_add(GTK_CONTAINER(box), image);
+            // Under it, the mark of a minimized window where a launcher has its dot.
+            GtkWidget *mark = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+            gtk_widget_set_name(mark, "dot");
+            gtk_style_context_add_class(gtk_widget_get_style_context(mark), "minimized");
+            gtk_widget_set_halign(mark, GTK_ALIGN_CENTER);
+            gtk_container_add(GTK_CONTAINER(box), mark);
+            t->button = gtk_button_new();
+            gtk_style_context_add_class(gtk_widget_get_style_context(t->button), "minimized");
+            gtk_container_add(GTK_CONTAINER(t->button), box);
+            g_signal_connect(t->button, "clicked", G_CALLBACK(on_minimized_clicked), t);
+            gtk_container_add(GTK_CONTAINER(minimized_box), t->button);
+            gtk_widget_show_all(t->button);
+        } else if (!t->minimized && t->button != NULL) {
+            gtk_widget_destroy(t->button);
+            t->button = NULL;
+        }
+        any = any || t->button != NULL;
+    }
+    gtk_widget_set_visible(separator, any);
+    gtk_widget_set_visible(minimized_box, any);
 }
+
+static void on_title(void *data, struct zwlr_foreign_toplevel_handle_v1 *h, const char *title) {
+    (void)data; (void)h; (void)title;
+}
+
+static void on_app_id(void *data, struct zwlr_foreign_toplevel_handle_v1 *h, const char *app_id) {
+    (void)h;
+    Toplevel *t = data;
+    g_free(t->app_id);
+    t->app_id = g_strdup(app_id);
+}
+
+static void on_output(void *data, struct zwlr_foreign_toplevel_handle_v1 *h, struct wl_output *output) {
+    (void)data; (void)h; (void)output;
+}
+
+static void on_state(void *data, struct zwlr_foreign_toplevel_handle_v1 *h, struct wl_array *state) {
+    (void)h;
+    Toplevel *t = data;
+    t->minimized_next = FALSE;
+    uint32_t *s;
+    wl_array_for_each(s, state) {
+        if (*s == ZWLR_FOREIGN_TOPLEVEL_HANDLE_V1_STATE_MINIMIZED) {
+            t->minimized_next = TRUE;
+        }
+    }
+}
+
+static void on_done(void *data, struct zwlr_foreign_toplevel_handle_v1 *h) {
+    (void)h;
+    Toplevel *t = data;
+    t->minimized = t->minimized_next;
+    refresh();
+}
+
+static void on_closed(void *data, struct zwlr_foreign_toplevel_handle_v1 *h) {
+    Toplevel *t = data;
+    if (t->button != NULL) {
+        gtk_widget_destroy(t->button);
+    }
+    g_ptr_array_remove(toplevels, t);
+    zwlr_foreign_toplevel_handle_v1_destroy(h);
+    g_free(t->app_id);
+    g_free(t);
+    refresh();
+}
+
+static void on_parent(void *data, struct zwlr_foreign_toplevel_handle_v1 *h, struct zwlr_foreign_toplevel_handle_v1 *parent) {
+    (void)data; (void)h; (void)parent;
+}
+
+static const struct zwlr_foreign_toplevel_handle_v1_listener toplevel_listener = {
+    .title = on_title,
+    .app_id = on_app_id,
+    .output_enter = on_output,
+    .output_leave = on_output,
+    .state = on_state,
+    .done = on_done,
+    .closed = on_closed,
+    .parent = on_parent,
+};
+
+static void on_toplevel(void *data, struct zwlr_foreign_toplevel_manager_v1 *m, struct zwlr_foreign_toplevel_handle_v1 *h) {
+    (void)data; (void)m;
+    Toplevel *t = g_new0(Toplevel, 1);
+    t->handle = h;
+    g_ptr_array_add(toplevels, t);
+    zwlr_foreign_toplevel_handle_v1_add_listener(h, &toplevel_listener, t);
+}
+
+static void on_finished(void *data, struct zwlr_foreign_toplevel_manager_v1 *m) {
+    (void)data;
+    zwlr_foreign_toplevel_manager_v1_destroy(m);
+}
+
+static const struct zwlr_foreign_toplevel_manager_v1_listener manager_listener = {
+    .toplevel = on_toplevel,
+    .finished = on_finished,
+};
+
+static void on_global(void *data, struct wl_registry *registry, uint32_t name, const char *interface, uint32_t version) {
+    (void)data;
+    if (strcmp(interface, zwlr_foreign_toplevel_manager_v1_interface.name) == 0) {
+        struct zwlr_foreign_toplevel_manager_v1 *m =
+            wl_registry_bind(registry, name, &zwlr_foreign_toplevel_manager_v1_interface, MIN(version, 3));
+        zwlr_foreign_toplevel_manager_v1_add_listener(m, &manager_listener, NULL);
+    }
+}
+
+static void on_global_remove(void *data, struct wl_registry *registry, uint32_t name) {
+    (void)data; (void)registry; (void)name;
+}
+
+static const struct wl_registry_listener registry_listener = {
+    .global = on_global,
+    .global_remove = on_global_remove,
+};
 
 // hovered: the pointer is over the dock, as its comings and goings say. A
 // leave can also come while the dock grows under a pointer that stays: the
@@ -191,9 +367,9 @@ static void on_new_window(GtkMenuItem *item, Launcher *l) {
 
 static void on_clicked(GtkButton *button, Launcher *l) {
     (void)button;
-    if (l->app_id != NULL) {
+    if (l->open) {
         bounce(l, FALSE);
-        focus(l->app_id);
+        show_app(l);
     } else {
         bounce(l, TRUE);
         launch(l, FALSE);
@@ -283,6 +459,7 @@ int main(int argc, char **argv) {
     gtk_revealer_set_transition_type(GTK_REVEALER(revealer), GTK_REVEALER_TRANSITION_TYPE_SLIDE_UP);
     gtk_revealer_set_transition_duration(GTK_REVEALER(revealer), autohide ? 220 : 0);
     GtkWidget *capsule = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    toplevels = g_ptr_array_new();
     gtk_widget_set_name(capsule, "capsule");
     gtk_container_add(GTK_CONTAINER(revealer), capsule);
     gtk_container_add(GTK_CONTAINER(column), revealer);
@@ -310,6 +487,10 @@ int main(int argc, char **argv) {
     }
     g_strfreev(paths);
     g_free(list);
+    separator = gtk_separator_new(GTK_ORIENTATION_VERTICAL);
+    gtk_container_add(GTK_CONTAINER(capsule), separator);
+    minimized_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    gtk_container_add(GTK_CONTAINER(capsule), minimized_box);
 
     gtk_widget_add_events(window, GDK_ENTER_NOTIFY_MASK | GDK_LEAVE_NOTIFY_MASK | GDK_POINTER_MOTION_MASK);
     g_signal_connect(window, "enter-notify-event", G_CALLBACK(on_enter), NULL);
@@ -318,9 +499,15 @@ int main(int argc, char **argv) {
     g_signal_connect(window, "destroy", G_CALLBACK(gtk_main_quit), NULL);
     gtk_revealer_set_reveal_child(GTK_REVEALER(revealer), !autohide);
     gtk_widget_show_all(window);
+    gtk_widget_hide(separator);
+    gtk_widget_hide(minimized_box);
 
-    poll_windows(NULL);
-    g_timeout_add_seconds(1, poll_windows, NULL);
+    GdkDisplay *gdk = gdk_display_get_default();
+    if (GDK_IS_WAYLAND_DISPLAY(gdk)) {
+        display = gdk_wayland_display_get_wl_display(gdk);
+        seat = gdk_wayland_seat_get_wl_seat(gdk_display_get_default_seat(gdk));
+        wl_registry_add_listener(wl_display_get_registry(display), &registry_listener, NULL);
+    }
     gtk_main();
     return 0;
 }

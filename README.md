@@ -33,7 +33,7 @@ Local accounts or Microsoft Entra ID work accounts.
 
 | Area | What is provided |
 |---|---|
-| Desktop | Wayfire (Wayland), Apple-style menu bar (Milvago symbol menu), dock (in-house, [`dock/`](dock/), optional autohide; assistants wait there, none opens by itself), widgets (clock, calendar, system, security), light and dark themes |
+| Desktop | Wayfire (Wayland), menu bar at the top of the screen (Milvago symbol menu; Wi-Fi network, a click picks another), dock (in-house, [`dock/`](dock/), optional autohide; assistants wait there, none opens by itself; minimized windows wait right of a separator, a click brings them back), widgets (clock, calendar, system, security), light and dark themes |
 | Liquid glass | In-house Wayfire plugin: Debian's blur plus refraction and a highlight on the edges ([`glass/`](glass/)) |
 | Graphics | 3D card if there is one, otherwise CPU rendering (VM without 3D, card too recent, VMware without acceleration): the desktop still starts |
 | Assistants | Claude Desktop, ChatGPT (with Codex) and Mistral Vibe (the vendors' apps), Gemini (its own Chrome window), chosen at install time |
@@ -65,7 +65,7 @@ installer, printing, Bluetooth, VPN and ONLYOFFICE are checked by default.
 | `--bluetooth` | Bluetooth devices (otherwise the driver is blocked) |
 | `--developer` | Terminal, git, compilers, VS Code, Ollama, Podman, Claude Code / Codex (and the Vibe CLI with Mistral), all inside an isolated box (`milvagoos-box`) that only sees `~/Dev` |
 | `--nvidia` | With `--developer`: NVIDIA driver for Ollama with CUDA (automatic if a card is detected) |
-| `--identity entra:DOMAIN` | Microsoft Entra ID work accounts: each person signs in with an address from the domain, no local account. Stateless, TPM 2.0 required, Internet at each person's first login. Not yet compatible with `--developer` |
+| `--identity entra:DOMAIN` | Microsoft Entra ID work accounts: each person signs in with an address from the domain, no local account. Stateless, TPM 2.0 required, Internet at each person's first login. Not yet compatible with `--developer`. See [Work accounts](#work-accounts-microsoft-entra-id) |
 | `--soft-keys` | With `--identity`, for a TPM that cannot hold the sign-in keys (often a VM's): kept on disk, encrypted by a secret only that TPM opens |
 | `--name NAME` | Machine name on the network (default `milvagoos`) |
 | `--proxy http://HOST:PORT`, `--no-proxy LIST` | Site HTTP proxy, for install downloads and for the installed system (announced to programs, not enforced) |
@@ -76,6 +76,31 @@ Reserved for advanced install (command line, "Advanced install" boot entry): cus
 the firewall blocks the rest). Full help: `milvagoos-install --help`.
 
 ![Installer](docs/installer.png)
+
+## Work accounts (Microsoft Entra ID)
+
+Chosen in the installer ("Accounts of this machine", then the company domain) or with
+`--identity entra:DOMAIN`. The default stays a local account: work accounts are an option.
+
+- **Who signs in**: anyone with an address in the company's Entra ID tenant, on MilvagoOS's own
+  sign-in screen (greetd). There is no local account on such a machine, and no group filter yet.
+- **How**: [Himmelblau](https://himmelblau-idm.org) (open-source Entra ID client) checks the password,
+  the multi-factor code or the PIN with Entra ID. The lock screen asks for the same PIN or password.
+  Each person's first sign-in needs the Internet; after that, the cache lets them sign in offline.
+- **The machine**: registered in the tenant, its keys held by the TPM 2.0 chip. The registration
+  and the sign-in cache live on a small partition (256 MiB), unlocked by a secret only that TPM
+  opens: a disk moved to another machine, or a cleared TPM, means a new install.
+- **Files**: the machine is stateless. Nothing a person does is kept between two starts; work
+  files belong in the company's online storage. The quick assistant's API keys are erased at
+  sign-out.
+- **Administration**: system actions (rollback) and the rescue console use the administrator
+  password chosen at install.
+- **Virtual machines**: if the TPM cannot hold Himmelblau's keys (VMware's virtual TPM), the
+  installer says so and offers `--soft-keys`: the keys are kept on the disk, encrypted by a secret
+  sealed by the TPM. Without any TPM, work accounts are refused.
+- **Not supported yet**: developer mode, limiting sign-in to some groups, Okta, Google Workspace or
+  other OpenID Connect providers, device management (Intune manages only Ubuntu and RHEL).
+  Automatic sign-in to Microsoft sites in Chrome (SSO) is left out on purpose.
 
 ## Screenshots
 

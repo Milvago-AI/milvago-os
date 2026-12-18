@@ -33,7 +33,7 @@ Comptes locaux ou comptes d'entreprise Microsoft Entra ID.
 
 | Domaine | Ce qui est fourni |
 |---|---|
-| Bureau | Wayfire (Wayland), barre de menu à la Apple (menu du symbole Milvago), dock (maison, [`dock/`](dock/), masquage automatique en option ; les assistants y attendent, aucun ne s'ouvre tout seul), widgets (horloge, calendrier, système, sécurité), thèmes clair et sombre |
+| Bureau | Wayfire (Wayland), barre de menu en haut de l'écran (menu du symbole Milvago ; réseau Wi-Fi, un clic en choisit un autre), dock (maison, [`dock/`](dock/), masquage automatique en option ; les assistants y attendent, aucun ne s'ouvre tout seul ; les fenêtres réduites attendent à droite d'un séparateur, un clic les fait revenir), widgets (horloge, calendrier, système, sécurité), thèmes clair et sombre |
 | Liquid glass | Plugin Wayfire maison : le flou de Debian + réfraction et reflet sur les bords ([`glass/`](glass/)) |
 | Graphisme | Carte 3D si elle est là, sinon rendu par le processeur (VM sans 3D, carte trop récente, VMware sans accélération) : le bureau démarre quand même |
 | Assistants | Claude Desktop, ChatGPT (avec Codex) et Mistral Vibe (applications des éditeurs), Gemini (fenêtre Chrome dédiée), au choix à l'installation |
@@ -65,7 +65,7 @@ graphique, impression, Bluetooth, VPN et ONLYOFFICE sont cochés par défaut.
 | `--bluetooth` | Périphériques Bluetooth (sinon le pilote est bloqué) |
 | `--developer` | Terminal, git, compilateurs, VS Code, Ollama, Podman, Claude Code / Codex (et Vibe CLI avec Mistral), le tout dans une boîte isolée (`milvagoos-box`) qui ne voit que `~/Dev` |
 | `--nvidia` | Avec `--developer` : pilote NVIDIA pour Ollama en CUDA (automatique si une carte est détectée) |
-| `--identity entra:DOMAINE` | Comptes d'entreprise Microsoft Entra ID : chacun se connecte avec une adresse du domaine, aucun compte local. Poste sans mémoire, TPM 2.0 obligatoire, Internet à la première connexion de chaque personne. Pas encore compatible avec `--developer` |
+| `--identity entra:DOMAINE` | Comptes d'entreprise Microsoft Entra ID : chacun se connecte avec une adresse du domaine, aucun compte local. Poste sans mémoire, TPM 2.0 obligatoire, Internet à la première connexion de chaque personne. Pas encore compatible avec `--developer`. Voir [Comptes d'entreprise](#comptes-dentreprise-microsoft-entra-id) |
 | `--soft-keys` | Avec `--identity`, pour une puce TPM qui ne peut pas garder les clés de connexion (souvent celle d'une VM) : gardées sur le disque, chiffrées par un secret que seule cette puce ouvre |
 | `--name NOM` | Nom de la machine sur le réseau (par défaut `milvagoos`) |
 | `--proxy http://HÔTE:PORT`, `--no-proxy LISTE` | Proxy HTTP du site, pour les téléchargements de l'installation et pour le système installé (annoncé aux programmes, pas imposé) |
@@ -77,6 +77,36 @@ partitions personnalisées, `--ssh-key` (serveur SSH par clé uniquement) et `--
 `milvagoos-install --help`.
 
 ![Installateur](docs/installer.png)
+
+## Comptes d'entreprise (Microsoft Entra ID)
+
+Choisis dans l'installateur (« Comptes de ce poste », puis le domaine de l'entreprise) ou avec
+`--identity entra:DOMAINE`. Le compte local reste le choix par défaut : les comptes d'entreprise
+sont une option.
+
+- **Qui se connecte** : toute personne qui a une adresse dans le tenant Entra ID de l'entreprise,
+  sur l'écran de connexion propre à MilvagoOS (greetd). Un tel poste n'a aucun compte local, et pas
+  encore de filtrage par groupe.
+- **Comment** : [Himmelblau](https://himmelblau-idm.org) (client Entra ID libre) vérifie le mot de
+  passe, le code d'authentification multifacteur ou le PIN auprès d'Entra ID. L'écran de
+  verrouillage demande le même PIN ou mot de passe. La première connexion de chaque personne
+  demande Internet ; ensuite, le cache permet de se connecter hors ligne.
+- **Le poste** : enregistré dans le tenant, ses clés gardées par la puce TPM 2.0. L'enregistrement
+  et le cache de connexion vivent sur une petite partition (256 Mo), ouverte par un secret que
+  seule cette puce sait ouvrir : un disque déplacé sur une autre machine, ou une puce réinitialisée,
+  impose une nouvelle installation.
+- **Fichiers** : le poste est sans mémoire. Rien de ce que fait une personne n'est gardé entre deux
+  démarrages ; les fichiers de travail vont dans le stockage en ligne de l'entreprise. Les clés API
+  de l'assistant rapide sont effacées à la déconnexion.
+- **Administration** : les actions système (retour arrière) et la console de secours demandent le
+  mot de passe administrateur choisi à l'installation.
+- **Machines virtuelles** : si la puce TPM ne peut pas garder les clés de Himmelblau (TPM virtuel de
+  VMware), l'installateur le signale et propose `--soft-keys` : les clés sont gardées sur le disque,
+  chiffrées par un secret scellé par la puce. Sans aucune puce TPM, les comptes d'entreprise sont
+  refusés.
+- **Pas encore pris en charge** : mode développeur, connexion limitée à certains groupes, Okta,
+  Google Workspace ou autres fournisseurs OpenID Connect, gestion du parc (Intune ne gère qu'Ubuntu
+  et RHEL). La connexion automatique aux sites Microsoft dans Chrome (SSO) est écartée volontairement.
 
 ## Captures d'écran
 

@@ -55,19 +55,12 @@ menu {
 menu menuitem { color: #@TEXT@; padding: 7px 28px 7px 14px; border-radius: 9px; font-weight: 500; }
 menu menuitem:hover { background-color: #@ACCENT@; color: #FFFFFF; }
 menu separator { background-color: alpha(#@TEXT@, 0.14); min-height: 1px; margin: 6px 10px; }
-#custom-vpn, #custom-battery { padding: 0 10px; }
+#custom-vpn, #custom-battery, #custom-network { padding: 0 10px; }
+#custom-network.off { color: #@TEXT2@; }
 #clock { color: #@TEXT@; padding: 0 12px 0 10px; }
 /* Somebody is listening or watching: the one item that must not be missed. */
 #custom-sensors { background: #@ACCENT@; color: #FFFFFF; font-weight: 600; border-radius: 6px; margin: 4px 8px; padding: 0 10px; }
 
-#taskbar button {
-    background: transparent;
-    color: #@TEXT2@;
-    padding: 0 8px;
-    margin: 3px 2px;
-    border-radius: 6px;
-}
-#taskbar button.active { background: alpha(#@TEXT@, 0.12); color: #@TEXT@; }
 
 /* Desktop widgets: cards on the right, under the windows. */
 window#waybar.widgets { background: transparent; }

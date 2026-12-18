@@ -4,8 +4,8 @@
     "position": "top",
     "height": 30,
     "spacing": 0,
-    "modules-left": ["custom/brand", "wlr/taskbar"],
-    "modules-right": ["custom/update", "custom/sensors", @VPN@"custom/battery", "clock"],
+    "modules-left": ["custom/brand"],
+    "modules-right": ["custom/update", "custom/sensors", "custom/network", @VPN@"custom/battery", "clock"],
     "custom/brand": {
         "format": " ",
         "tooltip": false,
@@ -23,8 +23,8 @@
             "power": "setsid -f milvagoos-setup power"
         }
     },
-    "wlr/taskbar": { "format": "{icon} {title:.24}", "icon-size": 16, "icon-theme": "Adwaita", "on-click": "activate", "tooltip": false, "ignore-list": ["yad"] },
     "custom/update": { "exec": "milvagoos-widget update", "interval": 60, "return-type": "json", "on-click": "setsid -f milvagoos-setup updates", "tooltip": false },
+    "custom/network": { "exec": "milvagoos-widget network", "interval": 5, "return-type": "json", "on-click": "setsid -f milvagoos-setup network", "tooltip": false },
     "custom/sensors": { "exec": "milvagoos-widget sensors", "interval": 2, "return-type": "json", "on-click": "setsid -f milvagoos-setup sound", "tooltip": false },
     "custom/vpn": {
         "exec": "if nmcli -t -f TYPE connection show --active | grep -qE '^(vpn|wireguard)$'; then echo 'VPN ●'; fi",

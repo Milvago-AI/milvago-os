@@ -6,6 +6,9 @@
 #                                restart; nothing when none does
 #   milvagoos-widget sensors     for the menu bar: who is using the microphone,
 #                                the camera or the screen; nothing when nobody is
+#   milvagoos-widget network     for the menu bar: the Wi-Fi network this machine
+#                                is on (a click there chooses another); nothing
+#                                on a machine without Wi-Fi
 # and gets one JSON object back, {"text": "Pango markup"}.
 set -u
 . /usr/share/milvagoos/palette.sh
@@ -135,8 +138,24 @@ sensors)
         echo
     } | sed -e 's/ *$//' -e 's/&/\&amp;/g' -e 's/</\&lt;/g' | emit
     ;;
+network)
+    # A cable needs no choosing: without a Wi-Fi device, nothing shows. Not
+    # connected: "Wi-Fi", dimmed (class off), which a click turns into the list.
+    if ! nmcli -t -f TYPE device 2> /dev/null | grep -qx wifi; then
+        echo '{"text": ""}'
+        exit 0
+    fi
+    # nmcli escapes the colons inside a name as "\:".
+    ssid=$(nmcli -t -f ACTIVE,SSID device wifi list --rescan no 2> /dev/null |
+        sed -n 's/^yes://p' | head -n 1 | sed -e 's/\\:/:/g' -e 's/&/\&amp;/g' -e 's/</\&lt;/g')
+    if [ -n "$ssid" ]; then
+        printf '%s\n' "Wi-Fi  $ssid" | emit
+    else
+        echo '{"text": "Wi-Fi", "class": "off"}'
+    fi
+    ;;
 *)
-    echo "usage: milvagoos-widget clock|calendar|system|security|update|sensors" >&2
+    echo "usage: milvagoos-widget clock|calendar|system|security|update|sensors|network" >&2
     exit 2
     ;;
 esac
