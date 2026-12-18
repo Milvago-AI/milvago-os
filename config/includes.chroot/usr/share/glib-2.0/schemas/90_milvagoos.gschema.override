@@ -1,0 +1,8 @@
+# MilvagoOS: the buttons of a window's own title bar (the browser's, GTK
+# apps'). GTK takes them from this desktop setting once its schemas are
+# installed (they come with GTK 4: the document scanner, the office suite),
+# over its own settings.ini (/etc/xdg/gtk-3.0), whose layout would then be
+# left aside for this schema's default: the close button alone.
+# Without that schema, glib-compile-schemas passes this file over.
+[org.gnome.desktop.wm.preferences]
+button-layout=':minimize,maximize,close'

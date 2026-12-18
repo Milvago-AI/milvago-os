@@ -6,10 +6,35 @@ export GTK_THEME=$GTK
 LOOK=assistant
 # --fixed: a window that cannot be resized is a dialog for the compositor,
 # which centers it instead of maximizing it like an app (theme/wayfire.ini).
-ask() {
-    XDG_CONFIG_HOME=$HOME/.config/milvagoos/$LOOK yad --title=MilvagoOS --borders=28 \
-        --fixed --undecorated --buttons-layout=center --text-align=center "$@"
-}
+# The look can change while a dialog is open: the installer's light/dark
+# switch (milvagoos-theme installer-toggle) closes it, and it comes back with
+# the same content in the new look. The colours written in its text are the
+# old look's: swapped here, on every dialog, for the current look's. A list
+# read from standard input is kept for that (not the install's progress,
+# which streams and is never closed so).
+ask() (
+    in=
+    case " $* " in
+        *" --progress "*) ;;
+        *) if [ -p /dev/stdin ]; then in=$(mktemp) && cat > "$in"; fi ;;
+    esac
+    while :; do
+        . /usr/share/milvagoos/palette.sh
+        export GTK_THEME=$GTK
+        if [ "$MODE" = light ]; then swap='s/B6C0CE/4D596B/g; s/98A7B9/647083/g; s/6E8BFF/1F3FE6/g'
+        else swap='s/4D596B/B6C0CE/g; s/647083/98A7B9/g; s/1F3FE6/6E8BFF/g'; fi
+        n=$#
+        for a; do set -- "$@" "$(printf '%s' "$a" | sed "$swap")"; done
+        shift "$n"
+        XDG_CONFIG_HOME=$HOME/.config/milvagoos/$LOOK yad --title=MilvagoOS --borders=28 \
+            --fixed --undecorated --buttons-layout=center --text-align=center "$@" < "${in:-/dev/stdin}"
+        status=$?
+        [ -e "$HOME/.config/milvagoos/retheme" ] || break
+        rm -f "$HOME/.config/milvagoos/retheme"
+    done
+    [ -z "$in" ] || rm -f "$in"
+    exit "$status"
+)
 title() { printf "<span size='17000' weight='bold'>%s</span>" "$1"; }
 note() { printf "<span foreground='#%s'>%s</span>" "$TEXT2" "$1"; }
 kicker() { printf "<span size='9500' weight='bold' letter_spacing='1400' foreground='#%s'>%s</span>" "$ACCENT_TEXT" "$1"; }

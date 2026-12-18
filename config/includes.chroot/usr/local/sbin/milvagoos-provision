@@ -154,6 +154,8 @@ case $keyboard in *:*) variant=${keyboard#*:} keyboard=${keyboard%%:*} ;; esac
 sed -i -e "s/^XKBLAYOUT=.*/XKBLAYOUT=\"$keyboard\"/" -e '/^XKBVARIANT=/d' /etc/default/keyboard
 echo "XKBVARIANT=\"$variant\"" >> /etc/default/keyboard
 grep -qx "XKBLAYOUT=\"$keyboard\"" /etc/default/keyboard
+# The same keyboard on the rescue console (console-setup loads it at start).
+setupcon --save-only
 echo "$timezone" > /etc/timezone
 ln -sf "/usr/share/zoneinfo/$timezone" /etc/localtime
 mkdir -p /etc/milvagoos
@@ -488,25 +490,22 @@ else
         /etc/systemd/system/milvagoos-identity.service /etc/systemd/system/milvagoos-identity-report.service
 fi
 
-# Dock: the chosen assistants first, then the browser. The first assistant is
-# the one the session opens.
+# Dock: the chosen assistants first, then the browser. None opens by itself.
 apps=/usr/share/applications
 names=
-start=
 : > /etc/milvagoos/dock
-add() { # add NAME LAUNCHER COMMAND
+add() { # add NAME LAUNCHER
     [ -n "$2" ] || { echo "no launcher found for $1" >&2; exit 1; }
     echo "$2" >> /etc/milvagoos/dock
     names="${names:+$names · }$1"
-    [ -n "$start" ] || start=$3
 }
 launcher() { dpkg -L "$1" | grep -m1 "^$apps/.*\.desktop\$"; }   # names are not documented: ask dpkg
 for e in $ecosystems; do
     case $e in
-        claude) add Claude "$(launcher claude-desktop)" claude-desktop ;;
-        openai) add ChatGPT "$(launcher chatgpt)" chatgpt ;;
-        gemini) add Gemini $apps/milvagoos-gemini.desktop "google-chrome-stable --app=https://gemini.google.com" ;;
-        mistral) add Vibe "$(launcher vibe)" le-chat-desktop ;;
+        claude) add Claude "$(launcher claude-desktop)" ;;
+        openai) add ChatGPT "$(launcher chatgpt)" ;;
+        gemini) add Gemini $apps/milvagoos-gemini.desktop ;;
+        mistral) add Vibe "$(launcher vibe)" ;;
         *) echo "unknown assistant: $e" >&2; exit 1 ;;
     esac
 done
@@ -570,5 +569,4 @@ else
     rm -f $apps/milvagoos-terminal.desktop $apps/milvagoos-claude-code.desktop $apps/milvagoos-code.desktop $apps/milvagoos-vibe.desktop
 fi
 echo "$names" > /etc/milvagoos/names
-echo "$start" > /etc/milvagoos/start
-has gemini || rm -f $apps/milvagoos-gemini.desktop /usr/share/icons/hicolor/512x512/apps/milvagoos-gemini.png
+has gemini || rm -f $apps/milvagoos-gemini.desktop /usr/share/icons/hicolor/scalable/apps/milvagoos-gemini.svg

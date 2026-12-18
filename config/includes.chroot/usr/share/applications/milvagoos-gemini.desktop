@@ -3,7 +3,7 @@ Type=Application
 Name=Gemini
 Comment=Gemini, web app in its own Chrome window
 Exec=google-chrome-stable --app=https://gemini.google.com
-Icon=/usr/share/icons/hicolor/512x512/apps/milvagoos-gemini.png
+Icon=/usr/share/icons/hicolor/scalable/apps/milvagoos-gemini.svg
 Categories=Network;
 # The name Chrome gives this app's window: the quick assistant pastes into it
 # (milvagoos-setup). ponytail: built from Chrome's rule, not read from a running

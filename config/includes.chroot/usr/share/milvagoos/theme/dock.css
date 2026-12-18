@@ -15,7 +15,7 @@ window { background: transparent; }
        compositor's glass plugin, from this shape. */
     border-radius: 34px;
     padding: 8px 18px 3px;
-    margin-top: 6px;
+    margin-top: 16px;   /* room for the icons to bounce into */
 }
 #capsule button {
     background: none;
@@ -24,6 +24,18 @@ window { background: transparent; }
     transition: background-color 150ms;
 }
 #capsule button:hover { background: alpha(#@TEXT@, 0.10); }
+/* A click makes the icon bounce, as on a Mac (milvagoos-dock adds the class):
+   up into the room above the capsule, down, and a smaller rebound. Once on
+   an open app; again and again while one starts. */
+@keyframes bounce {
+    0% { -gtk-icon-transform: translateY(0); }
+    35% { -gtk-icon-transform: translateY(-14px); }
+    70% { -gtk-icon-transform: translateY(0); }
+    85% { -gtk-icon-transform: translateY(-3px); }
+    100% { -gtk-icon-transform: translateY(0); }
+}
+#capsule image.bounce { animation: bounce 650ms ease-in-out 1; }
+#capsule image.launching { animation: bounce 650ms ease-in-out infinite; }
 #dot {
     min-width: 5px;
     min-height: 5px;
@@ -44,5 +56,4 @@ menu {
 }
 menu menuitem { color: #@TEXT@; padding: 7px 22px 7px 12px; border-radius: 9px; font-weight: 500; }
 menu menuitem:hover { background-color: #@ACCENT@; color: #FFFFFF; }
-tooltip { background: #@SURFACE@; border: 1px solid #@BORDER@; border-radius: 6px; }
-tooltip label { color: #@TEXT@; }
+

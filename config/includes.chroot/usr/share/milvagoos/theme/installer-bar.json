@@ -1,0 +1,9 @@
+{
+    "name": "installer",
+    "layer": "overlay",
+    "position": "top",
+    "height": 44,
+    "exclusive": false,
+    "modules-right": ["custom/look"],
+    "custom/look": { "exec": "echo '@THEME_LABEL@'", "interval": "once", "tooltip": false, "on-click": "setsid -f milvagoos-theme installer-toggle" }
+}

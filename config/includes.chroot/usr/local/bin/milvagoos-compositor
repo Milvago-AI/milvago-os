@@ -27,6 +27,12 @@
 # picture is whole when it leaves. It changes nothing with a real 3D driver.
 # Wayfire's alone too (milvagoos-setup drops it).
 export WLR_RENDERER_ALLOW_SOFTWARE=1 LP_NUM_THREADS=0
+# In a virtual machine, the X server for X11 programs (Xwayland, the office
+# suite's) hands its pictures over in memory, not as graphics card buffers:
+# VMware's card (3D on) took none of them, and Wayfire cut the X server off
+# at the first window ("The X11 connection broke"), the program with it.
+# Without 3D, the same from the start (below).
+! systemd-detect-virt --vm --quiet || export XWAYLAND_NO_GLAMOR=1
 milvagoos-theme compositor || exit
 ini=$XDG_RUNTIME_DIR/milvagoos-wayfire.ini
 # Once found out, not tried again while this login lasts (lock, restart of
@@ -41,5 +47,6 @@ if [ ! -e "$failed" ]; then
     echo "milvagoos-compositor: the graphics driver did not start, drawing with the processor" >&2
     : > "$failed"
 fi
-# The pointer too: such a card's own pointer often stays invisible.
-MESA_LOADER_DRIVER_OVERRIDE=vgem WLR_NO_HARDWARE_CURSORS=1 exec wayfire -c "$ini"
+# The pointer too: such a card's own pointer often stays invisible. And the
+# X server without its 3D drawing (glamor), which that card cannot do.
+MESA_LOADER_DRIVER_OVERRIDE=vgem WLR_NO_HARDWARE_CURSORS=1 XWAYLAND_NO_GLAMOR=1 exec wayfire -c "$ini"

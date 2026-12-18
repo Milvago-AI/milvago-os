@@ -4,7 +4,10 @@
 #   milvagoos-theme           apply the saved choice (dark when there is none)
 #   milvagoos-theme toggle    switch between dark and light
 #   milvagoos-theme dialogs   wallpaper, window frames, dialogs and login
-#                             screen only, no bars (installer, session start)
+#                             screen only, no bars (session start)
+#   milvagoos-theme installer the same, and the installer's one bar: the
+#                             light/dark switch, top right
+#   milvagoos-theme installer-toggle   that switch, clicked
 #   milvagoos-theme compositor  the compositor's settings only: before it
 #                             starts (milvagoos-session), after a change of keyboard
 # ponytail: apps keep their own light/dark setting. To make them follow, publish
@@ -13,7 +16,7 @@ set -eu
 
 conf=$HOME/.config/milvagoos
 mkdir -p "$conf/assistant/gtk-3.0" "$conf/welcome/gtk-3.0"
-if [ "${1:-}" = toggle ]; then
+if [ "${1:-}" = toggle ] || [ "${1:-}" = installer-toggle ]; then
     if [ "$(cat "$conf/theme" 2>/dev/null)" = light ]; then new=dark; else new=light; fi
     echo "$new" > "$conf/theme"
 fi
@@ -68,8 +71,14 @@ render() {
 # that as root, and the file belongs to the user the compositor runs as.
 # mv -f: never a question on the console, which nobody would answer (a file
 # root wrote, after a keyboard change in the installer, replaced by that user).
-if [ "${1:-}" != dialogs ]; then
-    render wayfire.ini > "$XDG_RUNTIME_DIR/milvagoos-wayfire.ini.new"
+if [ "${1:-}" != dialogs ] && [ "${1:-}" != installer ] && [ "${1:-}" != installer-toggle ]; then
+    {
+        render wayfire.ini
+        # Each screen's resolution and size, chosen in Settings > Display.
+        for f in "$conf"/display/*; do
+            if [ -f "$f" ]; then printf '\n[output:%s]\n' "${f##*/}"; cat "$f"; fi
+        done
+    } > "$XDG_RUNTIME_DIR/milvagoos-wayfire.ini.new"
     mv -f "$XDG_RUNTIME_DIR/milvagoos-wayfire.ini.new" "$XDG_RUNTIME_DIR/milvagoos-wayfire.ini"
 fi
 [ "${1:-}" != compositor ] || exit 0
@@ -118,7 +127,24 @@ old=$(pgrep -x swaybg || true)
 swaybg -i "$conf/wallpaper.svg" -m fill > /dev/null 2>&1 &
 # shellcheck disable=SC2086  # $old is a list of process ids
 [ -z "$old" ] || { sleep 0.3; kill $old; }
-[ "${1:-}" != dialogs ] || exit 0
+case ${1:-} in
+dialogs) exit 0 ;;
+installer | installer-toggle)
+    render bars.css > "$conf/bars.css"
+    render installer-bar.json > "$conf/installer-bar.json"
+    pkill -x waybar || true
+    # The installer has no message bus, which the bar cannot start without:
+    # one of its own, gone with it.
+    dbus-run-session waybar -c "$conf/installer-bar.json" -s "$conf/bars.css" > /dev/null 2>&1 &
+    # The open dialog closes, to come back at once in the new look (ui.sh,
+    # ask). Not while the install runs: that dialog is its progress.
+    if [ "$1" = installer-toggle ] && [ ! -e "$conf/busy" ]; then
+        : > "$conf/retheme"
+        pkill -x yad || true
+    fi
+    exit 0
+    ;;
+esac
 
 # The bars: one waybar process draws the menu bar and the desktop widgets.
 render bars.css > "$conf/bars.css"
@@ -163,5 +189,7 @@ waybar -c "$conf/bars.json" -s "$conf/bars.css" > /dev/null 2>&1 &
 render dock.css > "$conf/dock.css"
 pkill -x milvagoos-dock || true
 if [ -e "$conf/dock-autohide" ]; then hide=--autohide; else hide=; fi
+# What it and the apps it starts say goes to a log (the rescue console:
+# /run/user/UID/milvagoos-dock.log): an app that will not start says why there.
 # shellcheck disable=SC2086  # $hide is an option or nothing
-milvagoos-dock "$conf/dock.css" "$L_NEW_WINDOW" $hide > /dev/null 2>&1 &
+milvagoos-dock "$conf/dock.css" "$L_NEW_WINDOW" $hide >> "$XDG_RUNTIME_DIR/milvagoos-dock.log" 2>&1 &

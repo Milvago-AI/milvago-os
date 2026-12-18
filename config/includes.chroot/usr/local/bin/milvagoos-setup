@@ -1,13 +1,12 @@
 #!/bin/sh
 # MilvagoOS session assistant.
 #   milvagoos-setup           at session start: the login screen, the look,
-#                             network if needed, welcome the first time, then
-#                             the first AI assistant
+#                             network if needed, welcome the first time
 #   milvagoos-setup locale    language and keyboard (menu bar, language code)
 #   milvagoos-setup network   choose a Wi-Fi network (menu bar)
 #   milvagoos-setup vpn       add, open and close a VPN (menu bar, installs with that option)
 #   milvagoos-setup sound     output, microphone, camera, Bluetooth (menu bar, volume)
-#   milvagoos-setup settings  language, sound, network, VPN, quick assistant's engine,
+#   milvagoos-setup settings  language, sound, display, network, VPN, quick assistant's engine,
 #                             security key (menu bar)
 #   milvagoos-setup power     lock, restart or shut down (menu bar)
 #   milvagoos-setup updates   the update waiting for a restart, the history,
@@ -17,6 +16,16 @@ set -u
 # Wayfire's alone (milvagoos-compositor): every program of the session starts
 # from here, and each finds its own way to draw.
 unset MESA_LOADER_DRIVER_OVERRIDE LP_NUM_THREADS
+# Except in a virtual machine, and on a card whose 3D driver cannot start
+# (the compositor found out). Without 3D, a program that draws with it (GTK 4
+# apps as the document scanner) asks that driver and dies without a word.
+# With VMware's 3D on, it hands Wayfire graphics card buffers that the card
+# then refuses, and Wayfire cuts it off ("Error 71 (Protocol error)").
+# Drawn with the processor instead, handed over in memory: Mesa's software
+# renderer, and GTK 4's own, which needs no 3D at all.
+if [ -e "${XDG_RUNTIME_DIR:-/nonexistent}/milvagoos-no-3d" ] || systemd-detect-virt --vm --quiet; then
+    export LIBGL_ALWAYS_SOFTWARE=1 GSK_RENDERER=cairo
+fi
 
 . /usr/share/milvagoos/palette.sh
 . /usr/share/milvagoos/strings.sh
@@ -763,9 +772,47 @@ updates_screen() {
     fi
     return 0
 }
+# Settings > Display: one file per screen in display/, which milvagoos-theme
+# adds to the compositor's settings; the compositor applies it at once. The
+# resolutions offered are the ones the screen itself announces.
+display_screen() {
+    dir=$HOME/.config/milvagoos/display
+    screens=$(for d in /sys/class/drm/card*-*; do
+        [ "$(cat "$d/status" 2> /dev/null)" != connected ] || { d=${d##*/}; echo "${d#*-}"; }
+    done)
+    screen=$(printf '%s\n' "$screens" | head -n 1)
+    if [ "$(printf '%s\n' "$screens" | wc -l)" -gt 1 ]; then
+        screen=$(printf '%s\n' "$screens" | ask --list --no-headers --column=name --print-column=1 --separator= \
+            --width=460 --height=300 --text="$(title "$L_DISP_SCREEN")\n" --button="$L_BACK":1 --button="$L_NEXT":0) || return 0
+    fi
+    [ -n "$screen" ] || return 0
+    old=$(cat "$dir/$screen" 2> /dev/null || :)
+    mode=$(printf '%s\n' "$old" | sed -n 's/^mode = //p') scale=$(printf '%s\n' "$old" | sed -n 's/^scale = //p')
+    set -- auto "$L_DISP_AUTO"
+    # Interlaced modes (1920x1080i) left out: the compositor reads only WxH.
+    for m in $(grep -hv 'i$' /sys/class/drm/card*-"$screen"/modes 2> /dev/null | awk '!seen[$0]++'); do set -- "$@" "$m" "$m"; done
+    answer=$(ask --form --width=520 --separator='|' --text="$(title "$L_DISPLAY")\n$(note "$screen")\n" \
+        --field="$L_DISP_RES:CB" "$(choices "${mode:-auto}" "$@")" \
+        --field="$L_DISP_SIZE:CB" "$(choices "${scale:-1}" 1 '100 %' 1.25 '125 %' 1.5 '150 %' 1.75 '175 %' 2 '200 %')" \
+        --button="$L_CANCEL":1 --button="$L_APPLY":0) || return 0
+    IFS='|' read -r mode size _ << EOF
+$answer
+EOF
+    [ "$mode" != "$L_DISP_AUTO" ] || mode=auto
+    case $size in 125*) scale=1.25 ;; 150*) scale=1.5 ;; 175*) scale=1.75 ;; 200*) scale=2 ;; *) scale=1 ;; esac
+    mkdir -p "$dir"
+    printf 'mode = %s\nscale = %s\n' "$mode" "$scale" > "$dir/$screen"
+    milvagoos-theme compositor
+    # A mode the screen cannot show leaves it black: with nobody able to
+    # answer, the previous one comes back by itself.
+    ask --width=480 --timeout=15 --timeout-indicator=bottom --text="$(title "$L_DISP_KEEP")\n$(note "$L_DISP_KEEP_SUB")\n" \
+        --button="$L_DISP_UNDO":1 --button="$L_DISP_KEEP_BTN":0 && return 0
+    if [ -n "$old" ]; then printf '%s\n' "$old" > "$dir/$screen"; else rm -f "${dir:?}/${screen:?}"; fi
+    milvagoos-theme compositor
+}
 settings_screen() {
     while :; do
-        set -- locale "$L_SET_LOCALE" sound "$L_SOUND" network "$L_NETWORK"
+        set -- locale "$L_SET_LOCALE" sound "$L_SOUND" display "$L_DISPLAY" network "$L_NETWORK"
         [ ! -e /etc/milvagoos/vpn ] || set -- "$@" vpn VPN
         set -- "$@" ai "$L_AI_TITLE" updates "$L_UPD"
         if [ -e "$HOME/.config/milvagoos/dock-autohide" ]; then set -- "$@" dock "$L_DOCK_SHOW"; else set -- "$@" dock "$L_DOCK_HIDE"; fi
@@ -783,6 +830,7 @@ settings_screen() {
             # The list comes back in the language just chosen.
             locale) locale_screen; exec "$0" settings ;;
             sound) sound_screen ;;
+            display) display_screen ;;
             network) wifi ;;
             vpn) vpn_screen ;;
             ai) ai_settings ;;
@@ -901,7 +949,6 @@ lock)
     # ponytail: started with the session and left running; a user service with
     # restart-on-failure if it ever proves fragile.
     [ ! -x /usr/bin/ollama ] || ollama serve > /dev/null 2>&1 &
-    # Unquoted on purpose: the file holds one command line written at install.
-    exec $(cat /etc/milvagoos/start)
+    # Nothing opens by itself: the assistants wait in the dock.
     ;;
 esac

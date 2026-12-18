@@ -29,6 +29,18 @@ window#waybar.menubar {
     border-radius: 8px;
 }
 #custom-brand:hover { background-color: alpha(#@TEXT@, 0.12); }
+/* The installer's one bar: nothing but the light/dark switch, top right. */
+window#waybar.installer { background: transparent; }
+#custom-look {
+    margin: 10px 14px 4px 0;
+    padding: 0 16px;
+    border-radius: 999px;
+    background: alpha(#@SURFACE@, @GLASS_A2@);
+    border: 1px solid #@BORDER@;
+    color: #@TEXT@;
+    font-weight: 600;
+}
+#custom-look:hover { background: alpha(#@TEXT@, 0.12); }
 /* The symbol's menu: a pane of glass like the dialogs (the edge is drawn by
    the compositor, so no border and no shadow here). */
 window.popup { background: transparent; }

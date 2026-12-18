@@ -33,13 +33,15 @@ Comptes locaux ou comptes d'entreprise Microsoft Entra ID.
 
 | Domaine | Ce qui est fourni |
 |---|---|
-| Bureau | Wayfire (Wayland), barre de menu à la Apple (menu du symbole Milvago), dock (maison, [`dock/`](dock/), masquage automatique en option), widgets (horloge, calendrier, système, sécurité), thèmes clair et sombre |
+| Bureau | Wayfire (Wayland), barre de menu à la Apple (menu du symbole Milvago), dock (maison, [`dock/`](dock/), masquage automatique en option ; les assistants y attendent, aucun ne s'ouvre tout seul), widgets (horloge, calendrier, système, sécurité), thèmes clair et sombre |
 | Liquid glass | Plugin Wayfire maison : le flou de Debian + réfraction et reflet sur les bords ([`glass/`](glass/)) |
 | Graphisme | Carte 3D si elle est là, sinon rendu par le processeur (VM sans 3D, carte trop récente, VMware sans accélération) : le bureau démarre quand même |
-| Assistants | Claude Desktop et Mistral Vibe (applications des éditeurs), ChatGPT (avec Codex) et Gemini (fenêtres Chrome dédiées), au choix à l'installation |
+| Assistants | Claude Desktop, ChatGPT (avec Codex) et Mistral Vibe (applications des éditeurs), Gemini (fenêtre Chrome dédiée), au choix à l'installation |
 | Assistant rapide | `Super+Espace` : palette flottante sur la sélection ou le presse-papiers, moteur au choix (application connectée, Ollama local ou clé API). La clé API est gardée par un service à part (`milvagoos-ai`) : les programmes de la session peuvent faire faire des requêtes, jamais lire la clé |
 | Essai sans installer | Entrée de démarrage « Try MilvagoOS » : le bureau directement depuis le support, rien d'installé, rien de gardé |
 | Agents de code | rtk dans chaque installation : il raccourcit la sortie des commandes avant que le modèle la lise (Claude Code, Codex) ; journal de chaque appel d'outil pendant une mission |
+| Mises à jour | Chaque jour, dans l'emplacement inactif ; « Mise à jour prête » dans la barre de menu, historique de ce qui a changé, retour à l'image précédente (mot de passe administrateur), qui suspend les mises à jour 7 jours |
+| Administrateur | Mot de passe root choisi à l'installation : il valide les actions système (retour arrière) et ouvre une console texte de secours sur `Ctrl+Alt+F2` ; pas de `sudo` |
 | Connexion | Écran unique connexion + verrouillage, clés de sécurité FIDO2/U2F (YubiKey…) à la place ou en plus du mot de passe |
 | Comptes d'entreprise | Connexion avec une adresse professionnelle Microsoft Entra ID (Himmelblau), enregistrement de la machine scellé par la puce TPM 2.0 |
 | Poste sans mémoire | « Garder ces réglages » : langue, clavier et apparence, plus au choix le moteur de l'assistant rapide (jamais sa clé API), les imprimantes, les réseaux Wi-Fi et les profils VPN |
@@ -75,6 +77,15 @@ partitions personnalisées, `--ssh-key` (serveur SSH par clé uniquement) et `--
 `milvagoos-install --help`.
 
 ![Installateur](docs/installer.png)
+
+## Captures d'écran
+
+| | |
+|---|---|
+| ![Écran d'accueil et dock](docs/welcome.png) | ![Connexion avec un compte d'entreprise](docs/work-signin.png) |
+| Première session : accueil, widgets, dock | Connexion avec une adresse professionnelle (Entra ID) |
+| ![Installateur : comptes](docs/accounts.png) | ![Installateur : domaine Entra ID](docs/entra.png) |
+| Installateur : compte local ou comptes d'entreprise | Installateur : domaine de l'entreprise et nom de la machine |
 
 ## Configuration requise
 

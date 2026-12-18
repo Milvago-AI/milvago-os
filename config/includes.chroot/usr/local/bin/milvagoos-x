@@ -7,10 +7,20 @@
 # is shown on the screen.
 DISPLAY=$(cat "$XDG_RUNTIME_DIR/milvagoos-x" 2> /dev/null)
 export DISPLAY
+# No accessibility bus in this session: without this, every such program says
+# so first ("AT-SPI: Error retrieving accessibility bus address").
+export NO_AT_BRIDGE=1
 log=$XDG_RUNTIME_DIR/milvagoos-x.log
 start=$(date +%s)
 if [ -n "$DISPLAY" ]; then
     "$@" > "$log" 2>&1 && exit 0
+    status=$?
+    # A program killed by a signal (a crash) prints nothing of it itself.
+    if [ "$status" -gt 128 ]; then
+        echo "stopped by signal $(kill -l $((status - 128)) 2> /dev/null || echo $((status - 128))) (exit status $status)" >> "$log"
+    else
+        echo "exit status $status" >> "$log"
+    fi
 else
     echo "no X display: the compositor started no X server (Xwayland)" > "$log"
 fi

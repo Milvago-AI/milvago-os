@@ -10,7 +10,6 @@ set -eu
 mkdir -p /etc/milvagoos
 echo stateless > /etc/milvagoos/mode
 echo MilvagoOS > /etc/milvagoos/names
-echo true > /etc/milvagoos/start   # no assistant to open after the login
 echo /usr/share/applications/pcmanfm.desktop > /etc/milvagoos/dock
 # The session asks no password and never locks: the account has none.
 : > /run/milvagoos-live

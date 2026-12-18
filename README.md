@@ -33,13 +33,15 @@ Local accounts or Microsoft Entra ID work accounts.
 
 | Area | What is provided |
 |---|---|
-| Desktop | Wayfire (Wayland), Apple-style menu bar (Milvago symbol menu), dock (in-house, [`dock/`](dock/), optional autohide), widgets (clock, calendar, system, security), light and dark themes |
+| Desktop | Wayfire (Wayland), Apple-style menu bar (Milvago symbol menu), dock (in-house, [`dock/`](dock/), optional autohide; assistants wait there, none opens by itself), widgets (clock, calendar, system, security), light and dark themes |
 | Liquid glass | In-house Wayfire plugin: Debian's blur plus refraction and a highlight on the edges ([`glass/`](glass/)) |
 | Graphics | 3D card if there is one, otherwise CPU rendering (VM without 3D, card too recent, VMware without acceleration): the desktop still starts |
-| Assistants | Claude Desktop and Mistral Vibe (the vendors' apps), ChatGPT (with Codex) and Gemini (dedicated Chrome windows), chosen at install time |
+| Assistants | Claude Desktop, ChatGPT (with Codex) and Mistral Vibe (the vendors' apps), Gemini (its own Chrome window), chosen at install time |
 | Quick assistant | `Super+Space`: floating palette on the selection or the clipboard, engine of your choice (connected app, local Ollama or API key). The API key is held by a separate service (`milvagoos-ai`): session programs can have requests made, never read the key |
 | Try without installing | "Try MilvagoOS" boot entry: the desktop straight from the media, nothing installed, nothing kept |
 | Coding agents | rtk in every install: it shortens command output before the model reads it (Claude Code, Codex); log of every tool call during a task |
+| Updates | Daily, into the inactive slot; "Update ready" in the menu bar, history of what changed, rollback to the previous image (administrator password), which pauses updates for 7 days |
+| Administrator | Root password chosen at install: approves system actions (rollback) and opens a rescue text console on `Ctrl+Alt+F2`; there is no `sudo` |
 | Login | Single login and lock screen, FIDO2/U2F security keys (YubiKey...) instead of or in addition to the password |
 | Work accounts | Sign in with a Microsoft Entra ID work address (Himmelblau), machine registration sealed by the TPM 2.0 chip |
 | Stateless | "Keep these settings": language, keyboard and appearance, plus, as chosen, the quick assistant engine (never its API key), printers, Wi-Fi networks and VPN profiles |
@@ -74,6 +76,15 @@ Reserved for advanced install (command line, "Advanced install" boot entry): cus
 the firewall blocks the rest). Full help: `milvagoos-install --help`.
 
 ![Installer](docs/installer.png)
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Welcome screen and dock](docs/welcome.png) | ![Work-account sign-in](docs/work-signin.png) |
+| First session: welcome, widgets, dock | Sign-in with a work address (Entra ID) |
+| ![Installer: accounts](docs/accounts.png) | ![Installer: Entra ID domain](docs/entra.png) |
+| Installer: local account or company accounts | Installer: company domain and machine name |
 
 ## Requirements
 

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- The Gemini launcher's icon (milvagoos-gemini.desktop): MilvagoOS's own,
+       in its palette. Google's logo is its trademark and is not shipped. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8FB2FF"/>
+      <stop offset=".45" stop-color="#2B50FF"/>
+      <stop offset="1" stop-color="#16249E"/>
+    </linearGradient>
+  </defs>
+  <rect x="40" y="40" width="432" height="432" rx="104" fill="url(#tile)"/>
+  <rect x="40.5" y="40.5" width="431" height="431" rx="103.5" fill="none" stroke="#fff" stroke-opacity=".35"/>
+  <path d="M152 150h208a40 40 0 0 1 40 40v108a40 40 0 0 1-40 40H236l-64 52v-52h-20a40 40 0 0 1-40-40V190a40 40 0 0 1 40-40z" fill="#fff"/>
+  <circle cx="196" cy="244" r="18" fill="#2B50FF"/>
+  <circle cx="256" cy="244" r="18" fill="#2B50FF"/>
+  <circle cx="316" cy="244" r="18" fill="#2B50FF"/>
+</svg>

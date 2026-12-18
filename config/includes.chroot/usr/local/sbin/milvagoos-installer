@@ -17,7 +17,8 @@ mkdir -p "$HOME/.config/milvagoos"
 . /usr/share/milvagoos/strings.sh
 . /usr/share/milvagoos/ui.sh
 . /usr/share/milvagoos/system.sh   # tpm_keeps_keys
-milvagoos-theme dialogs
+rm -f "$HOME/.config/milvagoos/busy" "$HOME/.config/milvagoos/retheme"
+milvagoos-theme installer
 
 log=/run/milvagoos-install.log
 sep=$'\x1f'   # between form fields: a character nobody types in a password
@@ -113,7 +114,7 @@ while :; do
         echo "$lang" > "$HOME/.config/milvagoos/lang"
         set_keyboard "$keyboard"
         . /usr/share/milvagoos/strings.sh
-        milvagoos-theme dialogs
+        milvagoos-theme installer
         step=k
         ;;
     k)  if keyboard_screen "$keyboard"; then step=2; else step=1; fi
@@ -255,6 +256,7 @@ while :; do
         kind=$mode who=$user
         if [[ -n $identity ]]; then network+=(--identity "$identity" ${soft_keys:+--soft-keys}); kind=stateless who=-; fi
         # One line each: the account's password (none with company accounts), root's.
+        : > "$HOME/.config/milvagoos/busy"   # the light/dark switch leaves the progress alone
         { [[ -n $identity ]] || printf '%s\n' "$password"; printf '%s\n' "$root"; } |
             milvagoos-install "${options[@]}" "${network[@]}" --name "$host" "$disk" "$lang" "$keyboard" "$timezone" "$kind" "$who" "${ecosystems[@]}" 2> "$log" |
             while read -r percent what; do
@@ -269,7 +271,9 @@ while :; do
             done |
             ask --progress --auto-close --no-buttons --no-escape --width=560 \
                 --text="$(kicker "$L_I_KICKER")\n\n$(title "MilvagoOS")\n$(note "$L_I_WAIT")\n"
-        if [[ ${PIPESTATUS[1]} == 0 ]]; then
+        status=${PIPESTATUS[1]}
+        rm -f "$HOME/.config/milvagoos/busy"
+        if [[ $status == 0 ]]; then
             step=7
         else
             message "$(title "$L_I_FAIL")\n\n$(tail -n 8 "$log" | cut -c1-110 | escape)"

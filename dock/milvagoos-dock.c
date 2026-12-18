@@ -6,7 +6,9 @@
 // Its launchers are the ones chosen at install, one launcher file per line of
 // /etc/milvagoos/dock. A dot under an app that has a window open; a click
 // brings that window to the front (back from the taskbar too), or starts the
-// app when none is open; a right click offers a new window.
+// app when none is open; a right click offers a new window. A click makes the
+// icon bounce: until the app's window opens when it starts it, once otherwise.
+// No name over the icons.
 // The windows stop above it. With --autohide (Settings) it stays out of the
 // way: a strip at the bottom of the screen brings it back under the pointer,
 // and it slides away when the pointer leaves.
@@ -24,8 +26,10 @@ typedef struct {
     GDesktopAppInfo *info;
     char *key;      // what its windows are called, in lower case
     char *app_id;   // what an open one is called right now, NULL if none
+    GtkWidget *image;
     GtkWidget *dot;
     GtkWidget *menu;
+    guint bounce_timer;
 } Launcher;
 
 static GPtrArray *launchers;
@@ -51,6 +55,34 @@ static void launch(Launcher *l, gboolean new_window) {
         g_printerr("milvagoos-dock: %s\n", error->message);
         g_error_free(error);
     }
+}
+
+// The bounce is the stylesheet's (dock.css, classes "bounce" and "launching"):
+// added here, taken away when it is over or when the app's window is there.
+static gboolean stop_bounce(gpointer data) {
+    Launcher *l = data;
+    if (l->bounce_timer != 0) {
+        g_source_remove(l->bounce_timer);
+        l->bounce_timer = 0;
+    }
+    GtkStyleContext *style = gtk_widget_get_style_context(l->image);
+    gtk_style_context_remove_class(style, "bounce");
+    gtk_style_context_remove_class(style, "launching");
+    return G_SOURCE_REMOVE;
+}
+
+static gboolean bounce_over(gpointer data) {
+    ((Launcher *)data)->bounce_timer = 0;
+    return stop_bounce(data);
+}
+
+// until_open: an app starting bounces until its window shows, 8 seconds at
+// most (one whose windows carry another name than its launcher's is never
+// seen open); a click on an open one, a single bounce.
+static void bounce(Launcher *l, gboolean until_open) {
+    stop_bounce(l);
+    gtk_style_context_add_class(gtk_widget_get_style_context(l->image), until_open ? "launching" : "bounce");
+    l->bounce_timer = g_timeout_add(until_open ? 8000 : 700, bounce_over, l);
 }
 
 static void focus(const char *app_id) {
@@ -95,6 +127,9 @@ static gboolean poll_windows(gpointer data) {
         GtkStyleContext *style = gtk_widget_get_style_context(l->dot);
         if (l->app_id != NULL) {
             gtk_style_context_add_class(style, "running");
+            if (gtk_style_context_has_class(gtk_widget_get_style_context(l->image), "launching")) {
+                stop_bounce(l);
+            }
         } else {
             gtk_style_context_remove_class(style, "running");
         }
@@ -150,14 +185,17 @@ static void on_menu_done(GtkMenuShell *menu, gpointer data) {
 
 static void on_new_window(GtkMenuItem *item, Launcher *l) {
     (void)item;
+    bounce(l, FALSE);
     launch(l, TRUE);
 }
 
 static void on_clicked(GtkButton *button, Launcher *l) {
     (void)button;
     if (l->app_id != NULL) {
+        bounce(l, FALSE);
         focus(l->app_id);
     } else {
+        bounce(l, TRUE);
         launch(l, FALSE);
     }
 }
@@ -191,12 +229,12 @@ static GtkWidget *launcher_button(const char *path, const char *new_window) {
     g_ptr_array_add(launchers, l);
 
     GtkWidget *button = gtk_button_new();
-    gtk_widget_set_tooltip_text(button, g_app_info_get_name(G_APP_INFO(info)));
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     GIcon *icon = g_app_info_get_icon(G_APP_INFO(info));
     GtkWidget *image = icon != NULL ? gtk_image_new_from_gicon(icon, GTK_ICON_SIZE_DIALOG)
                                     : gtk_image_new_from_icon_name("application-x-executable", GTK_ICON_SIZE_DIALOG);
     gtk_image_set_pixel_size(GTK_IMAGE(image), 52);
+    l->image = image;
     gtk_container_add(GTK_CONTAINER(box), image);
     l->dot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_set_name(l->dot, "dot");

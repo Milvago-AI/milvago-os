@@ -12,6 +12,10 @@ polkitd
 systemd-timesyncd
 locales
 keyboard-configuration
+# The rescue console (Ctrl+Alt+F2) types with the keyboard chosen at install,
+# as the desktop does: its keymap is made at install (milvagoos-provision);
+# loadkeys changes it by hand.
+console-setup
 ca-certificates
 apparmor
 
