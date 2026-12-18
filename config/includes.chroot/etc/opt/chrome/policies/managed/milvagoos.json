@@ -1,0 +1,8 @@
+{
+  "ExtensionInstallBlocklist": ["*"],
+  "SyncDisabled": true,
+  "BrowserSignin": 0,
+  "MetricsReportingEnabled": false,
+  "BackgroundModeEnabled": false,
+  "DefaultBrowserSettingEnabled": false
+}

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Name[fr]=Fichiers
+Name[es]=Archivos
+Name[pt_BR]=Arquivos
+Exec=pcmanfm
+Icon=/usr/share/icons/Adwaita/scalable/places/folder.svg
+Categories=System;FileManager;

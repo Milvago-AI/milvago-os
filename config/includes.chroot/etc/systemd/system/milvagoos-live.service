@@ -1,0 +1,15 @@
+# Install medium, boot entry "Try MilvagoOS": prepares the live session
+# (milvagoos-live) before the first console logs in and starts it.
+# Removed from every installed system (milvagoos-provision).
+[Unit]
+Description=MilvagoOS live session
+ConditionKernelCommandLine=milvagoos.live
+Before=getty@tty1.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/milvagoos-live
+
+[Install]
+WantedBy=multi-user.target

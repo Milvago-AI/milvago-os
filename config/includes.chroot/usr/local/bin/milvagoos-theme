@@ -1,0 +1,167 @@
+#!/bin/sh
+# Applies the Milvago look to the desktop: wallpaper, menu bar, dock, window
+# frames and assistant dialogs, all from the tokens in palette.sh.
+#   milvagoos-theme           apply the saved choice (dark when there is none)
+#   milvagoos-theme toggle    switch between dark and light
+#   milvagoos-theme dialogs   wallpaper, window frames, dialogs and login
+#                             screen only, no bars (installer, session start)
+#   milvagoos-theme compositor  the compositor's settings only: before it
+#                             starts (milvagoos-session), after a change of keyboard
+# ponytail: apps keep their own light/dark setting. To make them follow, publish
+# the choice through the desktop portal (needs a settings backend in the image).
+set -eu
+
+conf=$HOME/.config/milvagoos
+mkdir -p "$conf/assistant/gtk-3.0" "$conf/welcome/gtk-3.0"
+if [ "${1:-}" = toggle ]; then
+    if [ "$(cat "$conf/theme" 2>/dev/null)" = light ]; then new=dark; else new=light; fi
+    echo "$new" > "$conf/theme"
+fi
+. /usr/share/milvagoos/palette.sh
+. /usr/share/milvagoos/strings.sh   # also sets LANG, which the bars and the apps they start inherit
+if [ "$MODE" = light ]; then THEME_LABEL=$L_DARK; else THEME_LABEL=$L_LIGHT; fi
+UI_CODE=$(echo "$UI" | tr a-z A-Z)
+# Company accounts: the session's lock asks the person's PIN, not a password.
+[ ! -e /etc/milvagoos/identity ] || L_I_PASS=$L_ID_PIN
+# Installs with the VPN option: its entry in the symbol's menu, and a mark in
+# the menu bar while a VPN is up.
+VPN= VPN_ACTION=
+if [ -e /etc/milvagoos/vpn ]; then
+    VPN='"custom/vpn", ' VPN_ACTION='"vpn": "setsid -f milvagoos-setup vpn", '
+fi
+# The compositor's part: the keyboard (the choice made in the menu bar, else
+# the one set at install), blur where glass is on, and its first program.
+KEYBOARD=$(cat "$conf/keyboard" 2>/dev/null) || KEYBOARD=${XKB_DEFAULT_LAYOUT:-us}${XKB_DEFAULT_VARIANT:+:$XKB_DEFAULT_VARIANT}
+VARIANT=   # LAYOUT or LAYOUT:VARIANT (ui.sh)
+case $KEYBOARD in *:*) VARIANT=${KEYBOARD#*:} KEYBOARD=${KEYBOARD%%:*} ;; esac
+if [ "$GLASS" = on ]; then BLUR=milvagoos-glass; else BLUR=; fi
+FIRST=${MILVAGOOS_FIRST:-milvagoos-setup}
+# Key bindings (the quick assistant, the lock, closing a window) belong to a
+# session: not to the installer or to the sign-in screen, whose one window
+# must stay and where nobody has signed in.
+# move and resize: a window taken by its title bar or its edge (the browser
+# asks the compositor for both), in a session only too.
+if [ "$FIRST" = milvagoos-setup ]; then COMMAND="command move resize" CLOSE="<alt> KEY_F4"; else COMMAND= CLOSE=none; fi
+if [ -e /etc/milvagoos/office ] || [ -e /etc/milvagoos/remote ]; then XWAYLAND=true; else XWAYLAND=false; fi
+
+render() {
+    sed -e "s/@BG@/$BG/g" -e "s/@SURFACE@/$SURFACE/g" -e "s/@SURFACE2@/$SURFACE2/g" \
+        -e "s/@BORDER@/$BORDER/g" -e "s/@BORDER_STRONG@/$BORDER_STRONG/g" \
+        -e "s/@TEXT@/$TEXT/g" -e "s/@TEXT2@/$TEXT2/g" -e "s/@TEXT3@/$TEXT3/g" \
+        -e "s/@ACCENT@/$ACCENT/g" -e "s/@ACCENT_TEXT@/$ACCENT_TEXT/g" \
+        -e "s/@ACCENT_HOVER@/$ACCENT_HOVER/g" -e "s/@ACCENT_HI@/$ACCENT_HI/g" \
+        -e "s/@ACCENT_DEEP@/$ACCENT_DEEP/g" -e "s/@FOCUS@/$FOCUS/g" \
+        -e "s/@SYMBOL@/$SYMBOL/g" -e "s/@SYMBOL_SMALL@/$SYMBOL_SMALL/g" \
+        -e "s/@THEME_LABEL@/$THEME_LABEL/g" -e "s/@UI_CODE@/$UI_CODE/g" \
+        -e "s/@L_AI@/$L_AI/g" -e "s/@L_NETWORK@/$L_NETWORK/g" -e "s/@L_POWER@/$L_POWER/g" -e "s/@L_SETTINGS@/$L_SETTINGS/g" \
+        -e "s/@L_I_PASS@/$L_I_PASS/g" -e "s/@L_UNLOCK_BTN@/$L_UNLOCK_BTN/g" \
+        -e "s/@USER@/$(id -un)/g" -e "s|@CONF@|$conf|g" -e "s|@VPN@|$VPN|" -e "s|@VPN_ACTION@|$VPN_ACTION|" \
+        -e "s/@GLASS_A@/$GLASS_A/g" -e "s/@GLASS_A2@/$GLASS_A2/g" -e "s/@GLASS_HEX2@/$GLASS_HEX2/g" \
+        -e "s/@KEYBOARD@/$KEYBOARD/" -e "s/@VARIANT@/$VARIANT/" -e "s/@BLUR@/$BLUR/" -e "s/@COMMAND@/$COMMAND/" -e "s/@CLOSE@/$CLOSE/" -e "s|@FIRST@|$FIRST|" -e "s/@XWAYLAND@/$XWAYLAND/" \
+        "/usr/share/milvagoos/theme/$1"
+}
+# The compositor reads its settings at start, and again whenever the file
+# changes. They live in the session's runtime folder: the home is not there
+# yet when the session starts (a personal machine opens it at sign-in), and
+# the compositor must keep watching one file.
+# Not when only the dialogs' look is asked for: the installer's screens ask
+# that as root, and the file belongs to the user the compositor runs as.
+# mv -f: never a question on the console, which nobody would answer (a file
+# root wrote, after a keyboard change in the installer, replaced by that user).
+if [ "${1:-}" != dialogs ]; then
+    render wayfire.ini > "$XDG_RUNTIME_DIR/milvagoos-wayfire.ini.new"
+    mv -f "$XDG_RUNTIME_DIR/milvagoos-wayfire.ini.new" "$XDG_RUNTIME_DIR/milvagoos-wayfire.ini"
+fi
+[ "${1:-}" != compositor ] || exit 0
+# The login and lock screen (milvagoos-setup): its layout, its stylesheet and
+# the user's picture, a disc in the accent colour with their initial.
+render lock.ui > "$conf/lock.ui"
+render lock.css > "$conf/lock.css"
+cat > "$conf/avatar.svg" << EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="84" height="84"><circle cx="42" cy="42" r="42" fill="#$ACCENT"/>
+<text x="42" y="56" text-anchor="middle" font-family="Inter" font-weight="700" font-size="38" fill="#FFFFFF">$(id -un | cut -c1 | tr a-z A-Z)</text></svg>
+EOF
+# The assistant's dialogs read these as their GTK user stylesheet (see ui.sh):
+# the only way to style a dialog's buttons and lists too.
+render assistant.css > "$conf/assistant/gtk-3.0/gtk.css"
+render welcome.css > "$conf/welcome/gtk-3.0/gtk.css"
+# Wallpaper: the page colour, soft lights in the accent colours, and fine
+# rings across them: glass needs something behind it to bend. Drawn larger
+# than any usual screen, so the wallpaper program scales it down itself and
+# hands the compositor a full-size picture. The login screen draws the soft
+# version, without the rings (lock.css). The new wallpaper goes up before the
+# old one leaves, so no black flash.
+wallpaper() {
+    cat << EOF
+<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2400" viewBox="0 0 1920 1200">
+<defs>
+<radialGradient id="a"><stop offset="0" stop-color="#$ACCENT" stop-opacity=".55"/><stop offset="1" stop-color="#$ACCENT" stop-opacity="0"/></radialGradient>
+<radialGradient id="b"><stop offset="0" stop-color="#$ACCENT_HI" stop-opacity=".4"/><stop offset="1" stop-color="#$ACCENT_HI" stop-opacity="0"/></radialGradient>
+<radialGradient id="c"><stop offset="0" stop-color="#$ACCENT_DEEP" stop-opacity=".7"/><stop offset="1" stop-color="#$ACCENT_DEEP" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="1920" height="1200" fill="#$BG"/>
+<circle cx="1560" cy="1060" r="760" fill="url(#c)"/>
+<circle cx="300" cy="170" r="620" fill="url(#a)"/>
+<circle cx="1500" cy="260" r="420" fill="url(#b)"/>
+<circle cx="820" cy="1180" r="460" fill="url(#a)"/>
+$1
+</svg>
+EOF
+}
+wallpaper "<g fill=\"none\" stroke=\"#$ACCENT_HI\" stroke-width=\"1.6\">
+<circle cx=\"1620\" cy=\"1320\" r=\"420\" stroke-opacity=\".34\"/><circle cx=\"1620\" cy=\"1320\" r=\"600\" stroke-opacity=\".28\"/>
+<circle cx=\"1620\" cy=\"1320\" r=\"780\" stroke-opacity=\".22\"/><circle cx=\"1620\" cy=\"1320\" r=\"960\" stroke-opacity=\".16\"/>
+<circle cx=\"1620\" cy=\"1320\" r=\"1140\" stroke-opacity=\".11\"/><circle cx=\"1620\" cy=\"1320\" r=\"1320\" stroke-opacity=\".08\"/>
+<circle cx=\"1620\" cy=\"1320\" r=\"1500\" stroke-opacity=\".05\"/></g>" > "$conf/wallpaper.svg"
+wallpaper "" > "$conf/wallpaper-soft.svg"
+old=$(pgrep -x swaybg || true)
+swaybg -i "$conf/wallpaper.svg" -m fill > /dev/null 2>&1 &
+# shellcheck disable=SC2086  # $old is a list of process ids
+[ -z "$old" ] || { sleep 0.3; kill $old; }
+[ "${1:-}" != dialogs ] || exit 0
+
+# The bars: one waybar process draws the menu bar and the desktop widgets.
+render bars.css > "$conf/bars.css"
+# The menu under the Milvago symbol, top left: everything that is not a
+# status (those stay on the right of the bar). The bar draws it from this
+# description; what each entry starts is in menubar.json.
+entry() { printf '<child><object class="GtkMenuItem" id="%s"><property name="label">%s</property></object></child>\n' "$1" "$2"; }
+line() { printf '<child><object class="GtkSeparatorMenuItem" id="line%s"/></child>\n' "$1"; }
+{
+    echo '<?xml version="1.0" encoding="UTF-8"?><interface><object class="GtkMenu" id="menu"><property name="reserve-toggle-size">False</property>'
+    entry about "$L_ABOUT"
+    line 1
+    entry settings "$L_SETTINGS"
+    entry ai "$L_AI_TITLE"
+    entry theme "$THEME_LABEL"
+    entry locale "$L_SET_LOCALE"
+    entry network "$L_NETWORK"
+    [ ! -e /etc/milvagoos/vpn ] || entry vpn VPN
+    entry sound "$L_SOUND"
+    line 2
+    entry lock "$L_LOCK"
+    entry power "$L_POWER"
+    echo '</object></interface>'
+} > "$conf/menu.xml"
+{
+    echo '['
+    render menubar.json
+    # The desktop widgets: a column of cards on the right, under the windows
+    # ("bottom" layer), each filled by milvagoos-widget.
+    echo ', { "name": "widgets", "layer": "bottom", "position": "right", "width": 280, "exclusive": false,'
+    echo '    "margin-top": 20, "margin-right": 20, "margin-bottom": 20, "spacing": 14,'
+    echo '    "modules-left": ["custom/clock", "custom/calendar", "custom/system", "custom/security"]'
+    for widget in clock:20 calendar:600 system:5 security:30; do
+        echo "    , \"custom/${widget%:*}\": { \"exec\": \"milvagoos-widget ${widget%:*}\", \"interval\": ${widget#*:}, \"return-type\": \"json\", \"justify\": \"left\", \"align\": 0, \"tooltip\": false }"
+    done
+    echo '} ]'
+} > "$conf/bars.json"
+pkill -x waybar || true
+waybar -c "$conf/bars.json" -s "$conf/bars.css" > /dev/null 2>&1 &
+# The dock (milvagoos-dock): the launchers chosen at install, above the
+# windows, or out of the way until the pointer comes (Settings).
+render dock.css > "$conf/dock.css"
+pkill -x milvagoos-dock || true
+if [ -e "$conf/dock-autohide" ]; then hide=--autohide; else hide=; fi
+# shellcheck disable=SC2086  # $hide is an option or nothing
+milvagoos-dock "$conf/dock.css" "$L_NEW_WINDOW" $hide > /dev/null 2>&1 &

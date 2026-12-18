@@ -1,0 +1,574 @@
+#!/bin/sh
+# Runs inside a system tree (see system.sh), with the network.
+#   milvagoos-provision install LANG KEYBOARD TIMEZONE MODE USER ECOSYSTEM...
+#       applies the installer's choices and installs Google Chrome and the
+#       chosen assistants, each downloaded from its publisher's signed
+#       repository. MilvagoOS ships none of them.
+#         claude  Claude Desktop      openai  ChatGPT desktop app
+#         gemini  Gemini, a web app in its own Chrome window (no Linux app exists)
+#         mistral Vibe, Mistral's desktop app
+#       What else gets installed is asked for by an empty file in
+#       /etc/milvagoos, put there by milvagoos-install:
+#         printing   printing and scanning      office  ONLYOFFICE Desktop Editors
+#         remote     Windows remote desktop     developer  the developer mode
+#         bluetooth  Bluetooth devices          vpn  VPN clients
+#       /etc/milvagoos/identity (entra:DOMAIN) asks for company accounts: the
+#       people of that Microsoft Entra ID domain sign in, no local account does.
+#   milvagoos-provision upgrade
+#       applies every pending update: Debian, Chrome, the assistants.
+#   milvagoos-provision versions
+#       what is installed, one "NAME VERSION" a line: milvagoos-update compares
+#       two images' to list what an update changed.
+#   milvagoos-provision vibe-pending
+#       succeeds when Mistral has published a Vibe newer than the installed one.
+# The repository keys were fetched and checked against pinned fingerprints when
+# the image was built (0500-system.hook.chroot).
+set -eu
+export DEBIAN_FRONTEND=noninteractive
+apt="apt-get -y -o Dpkg::Options::=--force-confold"
+opt() { [ -e "/etc/milvagoos/$1" ]; }
+# A gateway was named at install (milvagoos-install --gateway): every download
+# below goes through it, apt and curl alike.
+gateway=$(cat /etc/milvagoos/gateway 2>/dev/null || true)
+# A proxy named at install (--proxy, the installer's network screen) is the
+# same setting without the firewall: programs are told, nothing is enforced.
+# With it, the addresses to reach directly (--no-proxy).
+proxy=${gateway:-$(cat /etc/milvagoos/proxy 2>/dev/null || true)}
+direct=$(cat /etc/milvagoos/noproxy 2>/dev/null || true)
+if [ -n "$proxy" ]; then
+    export http_proxy="http://$proxy" https_proxy="http://$proxy" no_proxy="localhost,127.0.0.1,::1${direct:+,$direct}"
+fi
+
+# Ollama (developer mode) has no signed repository: an archive and its SHA-256,
+# both on its GitHub release page. That checksum catches a damaged download,
+# not a tampered release.
+# The archive's NVIDIA libraries (CUDA, 2.6 GB) are kept only where the NVIDIA
+# driver is installed (below); elsewhere models run on the processor.
+# ponytail: all of them are kept, those for a newer driver than Debian's too.
+ollama_install() {
+    tag=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/ollama/ollama/releases/latest)
+    tag=${tag##*/}
+    echo "$tag" | grep -Eqx 'v[0-9]+(\.[0-9]+)+' || { echo "unexpected Ollama version: $tag" >&2; exit 1; }
+    [ "$(cat /usr/lib/ollama/version 2>/dev/null)" != "$tag" ] || return 0
+    release=https://github.com/ollama/ollama/releases/download/$tag
+    archive=/var/tmp/ollama-linux-amd64.tar.zst
+    # 1.7 GB: a transfer that stalls (under 50 kB/s for a minute) is dropped
+    # and resumed where it stopped.
+    curl -fsSL --retry 8 --retry-all-errors --continue-at - --speed-limit 50000 --speed-time 60 \
+        -o $archive "$release/ollama-linux-amd64.tar.zst"
+    sum=$(curl -fsSL "$release/sha256sum.txt" | awk '$2 == "./ollama-linux-amd64.tar.zst" { print $1 }')
+    echo "$sum  $archive" | sha256sum --check --quiet
+    rm -rf /usr/lib/ollama
+    set -- --no-same-owner
+    opt nvidia || set -- "$@" --exclude='lib/ollama/cuda_*'
+    tar -x --zstd -f $archive -C /usr "$@"
+    rm -f $archive
+    echo "$tag" > /usr/lib/ollama/version
+}
+
+# Vibe (Mistral's desktop app) has no apt repository: a .deb and its SHA-512
+# in the update feed Mistral's own updater reads (electron-builder's
+# latest-linux.yml), on Mistral's storage. That checksum catches a damaged
+# download, not a tampered release.
+# The app's own updater is turned off (its app-update.yml removed): it would
+# install into the running system, which is read-only. Updates come with the
+# next image instead (milvagoos-update), like every other app's.
+# ponytail: removing that file is what electron-updater documents as "no
+# updates"; if Vibe ever complains about it, its settings are the next stop.
+vibe_feed=https://storage.googleapis.com/mistralai-ci-desktop-app/latest-linux.yml
+vibe_latest() { # Mistral's feed
+    curl -fsSL "$vibe_feed"
+}
+vibe_file() { sed -n 's/^  - url: \(vibe-[0-9][0-9.]*-amd64-linux\.deb\)$/\1/p' | head -n 1; }
+vibe_pending() {
+    file=$(vibe_latest | vibe_file)
+    [ -n "$file" ] && [ "vibe-$(dpkg-query -W -f '${Version}' vibe 2>/dev/null)-amd64-linux.deb" != "$file" ]
+}
+vibe_install() {
+    feed=$(vibe_latest)
+    file=$(printf '%s\n' "$feed" | vibe_file)
+    [ -n "$file" ] || { echo "no Vibe package in Mistral's feed" >&2; exit 1; }
+    [ "vibe-$(dpkg-query -W -f '${Version}' vibe 2>/dev/null)-amd64-linux.deb" != "$file" ] || return 0
+    sum=$(printf '%s\n' "$feed" | grep -A1 -xF "  - url: $file" | sed -n 's/^    sha512: //p' | base64 -d | od -An -v -tx1 | tr -d ' \n')
+    [ ${#sum} -eq 128 ] || { echo "no SHA-512 for $file in Mistral's feed" >&2; exit 1; }
+    deb=/var/tmp/$file
+    # 270 MB: a transfer that stalls is dropped and resumed where it stopped.
+    curl -fsSL --retry 8 --retry-all-errors --continue-at - --speed-limit 50000 --speed-time 60 \
+        -o "$deb" "${vibe_feed%/*}/$file"
+    echo "$sum  $deb" | sha512sum --check --quiet
+    $apt install --no-install-recommends "$deb"
+    rm -f "$deb" /opt/Vibe/resources/app-update.yml
+}
+# The Vibe CLI (developer mode, with Vibe): Mistral publishes it on PyPI only,
+# no signed package. Installed with pip in an environment of its own, updated
+# with the image.
+# ponytail: pip checks nothing but TLS; pinned hashes (pip --require-hashes)
+# if a reviewed version must be kept.
+vibe_cli_install() {
+    [ -x /opt/mistral-vibe/bin/pip ] || python3 -m venv /opt/mistral-vibe
+    /opt/mistral-vibe/bin/pip install --quiet --no-cache-dir --upgrade mistral-vibe
+    ln -sf /opt/mistral-vibe/bin/vibe /usr/local/bin/vibe
+}
+
+versions() {
+    {
+        dpkg-query -W -f '${Package} ${Version}\n'
+        [ ! -f /usr/lib/ollama/version ] || echo "ollama $(cat /usr/lib/ollama/version)"
+        [ ! -x /opt/mistral-vibe/bin/pip ] || /opt/mistral-vibe/bin/pip show mistral-vibe 2> /dev/null | sed -n 's/^Version: /vibe-cli /p'
+    } | LC_ALL=C sort
+}
+[ "$1" != versions ] || { versions; exit 0; }
+[ "$1" != vibe-pending ] || { dpkg-query -W vibe > /dev/null 2>&1 && vibe_pending; exit; }
+
+if [ "$1" = upgrade ]; then
+    apt-get update
+    $apt dist-upgrade
+    $apt autoremove --purge
+    if opt developer; then ollama_install; fi
+    ! dpkg-query -W vibe > /dev/null 2>&1 || vibe_install
+    [ ! -d /opt/mistral-vibe ] || vibe_cli_install
+    apt-get clean
+    rm -rf /var/lib/apt/lists/*
+    exit 0
+fi
+
+[ "$1" = install ]
+lang=$2 keyboard=$3 timezone=$4 mode=$5 user=$6
+shift 6
+ecosystems=$*
+[ -n "$ecosystems" ]
+has() { case " $ecosystems " in *" $1 "*) ;; *) return 1 ;; esac; }
+
+case $lang in
+    en) locale=en_US.UTF-8 ;;
+    fr) locale=fr_FR.UTF-8 ;;
+    es) locale=es_ES.UTF-8 ;;
+    pt) locale=pt_BR.UTF-8 ;;
+    *) echo "unknown language: $lang" >&2; exit 1 ;;
+esac
+[ -f "/usr/share/zoneinfo/$timezone" ]
+echo "LANG=$locale" > /etc/default/locale
+# LAYOUT or LAYOUT:VARIANT (checked by milvagoos-install).
+variant=
+case $keyboard in *:*) variant=${keyboard#*:} keyboard=${keyboard%%:*} ;; esac
+sed -i -e "s/^XKBLAYOUT=.*/XKBLAYOUT=\"$keyboard\"/" -e '/^XKBVARIANT=/d' /etc/default/keyboard
+echo "XKBVARIANT=\"$variant\"" >> /etc/default/keyboard
+grep -qx "XKBLAYOUT=\"$keyboard\"" /etc/default/keyboard
+echo "$timezone" > /etc/timezone
+ln -sf "/usr/share/zoneinfo/$timezone" /etc/localtime
+mkdir -p /etc/milvagoos
+echo "$mode" > /etc/milvagoos/mode
+echo "$ecosystems" > /etc/milvagoos/ecosystems
+
+# The desktop's one account (the image's placeholder "ai", uid 1000) takes the
+# name chosen at install. Its password is set by milvagoos-install.
+if [ "$user" != ai ]; then
+    usermod --login "$user" --home "/home/$user" --move-home ai
+    groupmod --new-name "$user" ai
+fi
+getty=/etc/systemd/system/getty@tty1.service.d/milvagoos.conf
+# Company accounts (milvagoos-install --identity): nobody is logged in at
+# start. A sign-in screen (greetd, set up below) has a console of its own,
+# and the first one shows no login prompt: no local account has a password.
+identity=$(cat /etc/milvagoos/identity 2>/dev/null || true)
+if [ -n "$identity" ]; then
+    rm $getty
+    systemctl mask getty@tty1.service
+else
+    sed -i "s/--autologin [^ ]*/--autologin $user/" $getty
+    grep -q -- "--autologin $user " $getty
+fi
+
+# An installed system cannot install again, open the advanced install's root
+# console or start a session with no password: all three belong to the install
+# medium, and a boot option must not bring them back.
+systemctl disable milvagoos-installer.service milvagoos-advanced.service milvagoos-live.service
+rm -f /etc/systemd/system/milvagoos-installer.service /etc/systemd/system/milvagoos-advanced.service \
+    /etc/systemd/system/milvagoos-live.service \
+    /usr/local/sbin/milvagoos-installer /usr/local/sbin/milvagoos-install /usr/local/sbin/milvagoos-live
+# The rescue console, Ctrl+Alt+F2: a login prompt, for root and its password
+# (set by milvagoos-install). Ctrl+Alt+F1, or F7 with company accounts, goes
+# back to the desktop.
+systemctl enable getty@tty2.service
+
+sed -i '/^deb-src/d' /etc/apt/sources.list   # nobody builds packages here
+keys=/usr/share/milvagoos/keys
+packages=google-chrome-stable
+cp $keys/google-chrome.asc /usr/share/keyrings/google-chrome.asc
+echo "deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.asc] https://dl.google.com/linux/chrome/deb/ stable main" \
+    > /etc/apt/sources.list.d/google-chrome.list
+# Stop the Chrome package adding a second, conflicting source entry.
+echo 'repo_add_once="false"' > /etc/default/google-chrome
+if has claude; then
+    # Same paths as https://code.claude.com/docs/en/desktop-linux: the package
+    # manages this source entry itself afterwards.
+    cp $keys/claude-desktop-archive-keyring.asc /usr/share/keyrings/
+    echo "deb [arch=amd64,arm64 signed-by=/usr/share/keyrings/claude-desktop-archive-keyring.asc] https://downloads.claude.ai/claude-desktop/apt/stable stable main" \
+        > /etc/apt/sources.list.d/claude-desktop.list
+    packages="$packages claude-desktop"
+fi
+if has openai; then
+    # The file name, the key path and the fields are the ones the package
+    # writes itself: it then keeps this entry instead of adding its own.
+    cp $keys/chatgpt-archive-keyring.gpg /usr/share/keyrings/
+    cat > /etc/apt/sources.list.d/chatgpt.sources <<'EOF'
+X-Repolib-Name: ChatGPT
+Types: deb
+URIs: https://persistent.oaistatic.com/codex-app-prod/linux/deb
+Suites: stable
+Components: main
+Architectures: amd64
+Signed-By: /usr/share/keyrings/chatgpt-archive-keyring.gpg
+EOF
+    packages="$packages chatgpt"
+fi
+# Remote administration, only when the advanced install was given public keys
+# (milvagoos-install --ssh-key): root, those keys, no password. The keys and
+# the host keys are part of the read-only image.
+if [ -f /etc/ssh/authorized_keys/root ]; then
+    mkdir -p /etc/ssh/sshd_config.d
+    cat > /etc/ssh/sshd_config.d/milvagoos.conf <<'EOF'
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password
+AllowUsers root
+AuthorizedKeysFile /etc/ssh/authorized_keys/%u
+EOF
+    sed -i '/iif lo accept/a\        tcp dport 22 accept                                   # SSH, asked for at install' /etc/nftables.conf
+    grep -q 'tcp dport 22 accept' /etc/nftables.conf
+    packages="$packages openssh-server"
+fi
+# Printing and scanning, when asked for at install. Driverless only (IPP
+# Everywhere, AirPrint, eSCL): network and USB devices made since about 2010,
+# found by themselves, nothing to set up and no vendor driver to trust.
+# ponytail: a printer that needs a vendor driver, or one on another network
+# segment, cannot be added; that takes an admin tool and is not offered.
+! opt printing ||
+    packages="$packages cups-daemon cups-client cups-filters cups-core-drivers ipp-usb avahi-daemon sane-airscan simple-scan"
+if opt office; then
+    cp $keys/onlyoffice.asc /usr/share/keyrings/onlyoffice.asc
+    echo "deb [arch=amd64 signed-by=/usr/share/keyrings/onlyoffice.asc] https://download.onlyoffice.com/repo/debian squeeze main" \
+        > /etc/apt/sources.list.d/onlyoffice.list
+    # libxcb-shape0, libnss3: the program needs them and its package forgets to
+    # say so (Chrome brings libnss3 today; not counted on).
+    packages="$packages onlyoffice-desktopeditors libxcb-shape0 libnss3"
+fi
+# Windows remote desktop and RemoteApp: FreeRDP, started by milvagoos-remote.
+! opt remote || packages="$packages freerdp3-x11"
+# Both are X11 programs: only these installs get an X server (Xwayland), which
+# the compositor starts with the session (theme/wayfire.ini).
+if opt office || opt remote; then packages="$packages xwayland"; fi
+# Bluetooth, when asked for at install: the system service, and the kernel let
+# load the radio's driver, which the image otherwise refuses
+# (/etc/modprobe.d/milvagoos-bluetooth.conf). The sound server already carries
+# its Bluetooth part; devices are added from the sound screen (milvagoos-setup).
+# VPN, when asked for at install: NetworkManager's OpenVPN part, and its
+# openconnect part for company gateways (Fortinet, Cisco AnyConnect, Palo Alto
+# GlobalProtect, Ivanti). WireGuard needs nothing: the kernel and
+# NetworkManager carry it. Connections are made from the VPN screen
+# (milvagoos-setup).
+# ponytail: no vendor client (FortiClient and the like): none is published in
+# a signed Debian repository. No IPsec either (strongSwan, 16 packages): add it
+# when a gateway needs it.
+# ponytail: on an install with --gateway the firewall lets no tunnel out.
+# Screen sharing in video calls, when asked for at install: the service the
+# browser and the assistants ask for the screen (41 packages, most of them a
+# media library). It asks the person each time (milvagoos-setup share).
+# ponytail: without this option the browser cannot share the screen, but any
+# program that opens a window can still capture it through the compositor
+# (see milvagoos-box); closing that is a compositor change, not a package.
+! opt screenshare || packages="$packages xdg-desktop-portal-wlr"
+! opt vpn || packages="$packages network-manager-openvpn network-manager-openconnect"
+if opt bluetooth; then
+    packages="$packages bluez"
+    rm /etc/modprobe.d/milvagoos-bluetooth.conf
+fi
+# ponytail: X11 programs can read each other's keystrokes, so an office
+# document and a remote session open together can; the rest of the desktop
+# (browser, assistants, editor) is out of their reach.
+if opt developer; then
+    # A terminal, git, compilers, an editor: all of it runs in the developer
+    # box (milvagoos-box), never straight on the desktop.
+    packages="$packages lxterminal git openssh-client curl zstd build-essential python3-venv vim code"
+    if opt nvidia; then
+        # An NVIDIA card (seen by milvagoos-install): NVIDIA's own driver from
+        # Debian (non-free), so that Ollama runs models on the card (CUDA).
+        # The driver is compiled here for this kernel, and again at each
+        # kernel update (DKMS, hence the kernel headers), and signed with a
+        # key made on this machine: see milvagoos-install for Secure Boot.
+        # It replaces the free driver (nouveau) for the screen too: hence its
+        # display libraries (EGL, GBM) and kernel mode setting below.
+        # ponytail: Debian's driver version; a card newer than it is not run.
+        packages="$packages linux-headers-amd64 nvidia-kernel-dkms nvidia-egl-icd libnvidia-egl-gbm1 libcuda1 nvidia-smi"
+        # The driver's module is named after Debian's packaging.
+        echo "options nvidia-current-drm modeset=1" > /etc/modprobe.d/milvagoos-nvidia.conf
+    fi
+    # Visual Studio Code: the file name and the key path are the ones the
+    # package uses itself, so it rewrites this entry instead of adding a second.
+    cp $keys/microsoft.gpg /usr/share/keyrings/microsoft.gpg
+    cat > /etc/apt/sources.list.d/vscode.sources <<'EOF'
+Types: deb
+URIs: https://packages.microsoft.com/repos/code
+Suites: stable
+Components: main
+Architectures: amd64
+Signed-By: /usr/share/keyrings/microsoft.gpg
+EOF
+    echo "code code/add-microsoft-repo boolean true" | debconf-set-selections
+    # The editor's own launchers would start it outside the box ("open with"
+    # in the file manager): set them aside, ours is the only one.
+    for f in code code-url-handler; do
+        dpkg-divert --local --rename --divert "/usr/share/milvagoos/$f.desktop" --add "/usr/share/applications/$f.desktop"
+    done
+    if has claude; then
+        # Claude Code: paths as in https://code.claude.com/docs/en/setup
+        install -D -m 644 $keys/claude-code.asc /etc/apt/keyrings/claude-code.asc
+        echo "deb [signed-by=/etc/apt/keyrings/claude-code.asc] https://downloads.claude.ai/claude-code/apt/stable stable main" \
+            > /etc/apt/sources.list.d/claude-code.list
+        packages="$packages claude-code"
+    fi
+    ! has mistral || packages="$packages python3-venv"   # the Vibe CLI (vibe_cli_install)
+    # Codex, OpenAI's coding agent for the terminal, is part of the ChatGPT
+    # package (signed repository, updated with it): only its command is
+    # missing from the path.
+    ! has openai || ln -sf /usr/lib/chatgpt/resources/codex /usr/local/bin/codex
+    # Containers: Podman with the docker and compose commands, no system
+    # service and no administrator: the engine runs in a box of its own
+    # (milvagoos-box). passt is the containers' network. uidmap gives the user
+    # the range of ids containers switch to: two setuid programs, run once
+    # when that box starts.
+    packages="$packages podman uidmap passt podman-compose podman-docker"
+    for f in /etc/subuid /etc/subgid; do
+        touch $f
+        sed -i '/^ai:/d' $f   # the placeholder account's range: usermod left it under the old name
+        grep -q "^$user:" $f || echo "$user:100000:65536" >> $f
+    done
+    # A stateless machine keeps the home in memory, on a layered file system
+    # that the engine's usual storage (overlay) cannot sit on: there, each
+    # layer of an image is stored as a plain copy.
+    # ponytail: copies cost memory and time; a memory file system of its own
+    # for the engine's storage is the upgrade if stateless developers use it.
+    [ "$mode" != stateless ] || printf '[storage]\ndriver = "vfs"\n' > /etc/containers/storage.conf
+fi
+# Company accounts: greetd (Debian), which runs the sign-in screen and starts
+# the session of whoever it let in, and Himmelblau, which checks people with
+# Microsoft Entra ID. Himmelblau is not in Debian: its three packages were
+# built with the image from the project's sources (identity/himmelblau.sh in
+# MilvagoOS's sources) and wait in the image. libtss2-rc0t64: what systemd
+# lacks to seal a secret with the TPM (milvagoos-identity).
+identity_parts=/usr/share/milvagoos/identity
+[ -z "$identity" ] || packages="$packages greetd libjson-c5 libtss2-rc0t64 $(echo $identity_parts/*.deb)"
+# The gateway: one HTTP proxy that sees every connection this machine makes.
+# The programs are told to use it, and the firewall drops whatever goes
+# elsewhere, so a program that ignores the setting is cut off, not let through.
+# Names are resolved by the gateway: no DNS leaves this machine.
+# ponytail: the gateway sees which sites are reached, not what is sent to them
+# (TLS). Reading content takes its certificate authority trusted here, in the
+# system store and in Chrome's: add both when the gateway inspects TLS.
+# ponytail: with a gateway, printers and scanners on the local network are out
+# of reach (USB ones work); open their addresses here if that is ever wanted.
+if [ -n "$gateway" ]; then
+    ip=${gateway%:*} port=${gateway##*:}
+    mkdir -p /etc/nftables.d /etc/systemd/timesyncd.conf.d
+    cat > /etc/nftables.d/gateway.nft <<EOF
+# Outbound: the gateway and nothing else (milvagoos-install --gateway).
+table inet filter {
+    chain output {
+        type filter hook output priority filter; policy drop;
+        oif lo accept
+        ct state established,related accept
+        ip daddr $ip tcp dport $port accept                   # the gateway
+        ip daddr $ip udp dport 123 accept                     # the clock, from the gateway
+        udp sport 68 udp dport 67 accept                      # DHCP
+        icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit } accept
+    }
+}
+EOF
+    printf '[Time]\nNTP=%s\n' "$ip" > /etc/systemd/timesyncd.conf.d/milvagoos-gateway.conf
+fi
+# The proxy, a gateway's or the site's (--proxy): what tells the programs.
+# ponytail: set once, at install. A laptop taken off the site's network keeps
+# asking for a proxy it cannot reach; a proxy entry in Settings is the upgrade.
+if [ -n "$proxy" ]; then
+    printf 'Acquire::http::Proxy "http://%s";\nAcquire::https::Proxy "http://%s";\n' "$proxy" "$proxy" \
+        > /etc/apt/apt.conf.d/90milvagoos-gateway
+    # Every session program: curl, git, the assistants (Electron reads these
+    # when no desktop environment tells it otherwise), Ollama's downloads.
+    for v in http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; do echo "$v=http://$proxy"; done >> /etc/environment
+    for v in no_proxy NO_PROXY; do echo "$v=$no_proxy"; done >> /etc/environment
+    printf '{ "ProxySettings": { "ProxyMode": "fixed_servers", "ProxyServer": "%s", "ProxyBypassList": "localhost,127.0.0.1%s" } }\n' \
+        "$proxy" "${direct:+,$direct}" > /etc/opt/chrome/policies/managed/milvagoos-gateway.json
+fi
+
+apt-get update
+# shellcheck disable=SC2086  # $packages is a list
+$apt install --no-install-recommends $packages
+if opt nvidia; then
+    # Debian's packages leave the free driver in charge until told otherwise:
+    # this puts in place the settings that load NVIDIA's driver at start and
+    # keep nouveau away, in the start-up image too.
+    update-glx --set glx /usr/lib/nvidia
+    update-initramfs -u
+fi
+if opt developer; then ollama_install; fi
+if has mistral; then
+    vibe_install
+    if opt developer; then vibe_cli_install; fi
+fi
+apt-get clean
+rm -rf /var/lib/apt/lists/*
+rm -rf $identity_parts   # installed above, or not wanted
+if [ -n "$identity" ]; then
+    # ponytail: everyone of the company's directory may sign in on this
+    # machine, as on a Windows machine joined to Entra ID. Limiting it to
+    # groups is Himmelblau's pam_allow_groups: an install option to add.
+    # hsm_type tpm: the registration's keys live in the TPM or nowhere.
+    # Where the TPM cannot hold them (soft-keys, milvagoos-install --soft-keys:
+    # a virtual machine's, often), Himmelblau's own store keeps them, encrypted
+    # with the secret milvagoos-identity seals with that TPM.
+    # local_groups: what the desktop's one account has on other installs
+    # (the screen, the system's network and lock services).
+    install -d -m 755 /etc/himmelblau
+    cat > /etc/himmelblau/himmelblau.conf <<EOF
+[global]
+domain = ${identity#entra:}
+hsm_type = $(if opt soft-keys; then echo tpm_bound_soft_if_possible; else echo tpm; fi)
+local_groups = milvagoos,video
+EOF
+    # Himmelblau's packages put it in the sign-in rules of every program.
+    # Here it answers two screens and nothing else: the sign-in screen and
+    # the session's lock. The rest stays as Debian made it, local accounts
+    # (none of which has a password) included.
+    pam-auth-update --package --remove himmelblau himmelblau-unseal
+    rm -f /usr/share/pam-configs/himmelblau /usr/share/pam-configs/himmelblau-unseal
+    if grep -q himmelblau /etc/pam.d/common-*; then echo "Himmelblau is still in the common sign-in rules" >&2; exit 1; fi
+    cat > /etc/pam.d/greetd <<'EOF'
+# The sign-in screen (milvagoos-greeter): company accounts, checked by
+# Himmelblau. No local account gets in here.
+auth      requisite  pam_nologin.so
+auth      required   pam_himmelblau.so
+account   required   pam_himmelblau.so
+password  required   pam_deny.so
+session   required   pam_loginuid.so
+session   required   pam_env.so readenv=1
+session   required   pam_env.so readenv=1 envfile=/etc/default/locale
+session   required   pam_limits.so
+session   optional   pam_keyinit.so force revoke
+session   optional   pam_himmelblau.so
+# At sign-out, the quick assistant's API keys of that account are thrown away.
+session   optional   pam_exec.so type=close_session quiet /usr/local/sbin/milvagoos-ai-forget
+@include common-session
+EOF
+    # The session's lock: the person's PIN (or password), not a local
+    # password or a security key of this machine's own.
+    cat > /etc/pam.d/gtklock <<'EOF'
+auth      required   pam_himmelblau.so
+account   required   pam_himmelblau.so
+EOF
+    cat > /etc/greetd/config.toml <<'EOF'
+# The sign-in screen, under greetd's own account, on the console Debian's
+# greetd service is made for.
+[terminal]
+vt = 7
+
+[default_session]
+command = "milvagoos-greeter"
+user = "_greetd"
+EOF
+    # The secret that unlocks the registration is made by milvagoos-identity,
+    # sealed by the TPM; Himmelblau's own step would seal it with a key that
+    # lives in memory here. Without the store, no sign-in service.
+    systemctl mask himmelblau-hsm-pin-init.service
+    mkdir -p /etc/systemd/system/himmelblaud.service.d
+    printf '[Unit]\nRequires=milvagoos-identity.service\nAfter=milvagoos-identity.service\nOnFailure=milvagoos-identity-report.service\n' \
+        > /etc/systemd/system/himmelblaud.service.d/milvagoos.conf
+    systemctl enable milvagoos-identity.service greetd.service himmelblaud.service himmelblaud-tasks.service
+else
+    rm -f /usr/libexec/milvagoos-greet /usr/local/bin/milvagoos-greeter /usr/local/sbin/milvagoos-identity \
+        /etc/systemd/system/milvagoos-identity.service /etc/systemd/system/milvagoos-identity-report.service
+fi
+
+# Dock: the chosen assistants first, then the browser. The first assistant is
+# the one the session opens.
+apps=/usr/share/applications
+names=
+start=
+: > /etc/milvagoos/dock
+add() { # add NAME LAUNCHER COMMAND
+    [ -n "$2" ] || { echo "no launcher found for $1" >&2; exit 1; }
+    echo "$2" >> /etc/milvagoos/dock
+    names="${names:+$names · }$1"
+    [ -n "$start" ] || start=$3
+}
+launcher() { dpkg -L "$1" | grep -m1 "^$apps/.*\.desktop\$"; }   # names are not documented: ask dpkg
+for e in $ecosystems; do
+    case $e in
+        claude) add Claude "$(launcher claude-desktop)" claude-desktop ;;
+        openai) add ChatGPT "$(launcher chatgpt)" chatgpt ;;
+        gemini) add Gemini $apps/milvagoos-gemini.desktop "google-chrome-stable --app=https://gemini.google.com" ;;
+        mistral) add Vibe "$(launcher vibe)" le-chat-desktop ;;
+        *) echo "unknown assistant: $e" >&2; exit 1 ;;
+    esac
+done
+echo "$apps/google-chrome.desktop" >> /etc/milvagoos/dock
+echo "$apps/milvagoos-files.desktop" >> /etc/milvagoos/dock   # downloads and local files
+if opt printing; then
+    # The print service answers this machine's programs only: no network
+    # port, no web interface, no printer sharing.
+    sed -i -e '/^Listen localhost:631/d' -e 's/^Browsing .*/Browsing No/' -e 's/^WebInterface .*/WebInterface No/' /etc/cups/cupsd.conf
+    grep -q '^Listen /run/cups/cups.sock' /etc/cups/cupsd.conf
+    if grep -Eq '^(Listen|Port) .*631' /etc/cups/cupsd.conf; then echo "the print service still has a network port" >&2; exit 1; fi
+    # Devices announce themselves on the local network (mDNS): let those
+    # announcements in, and only those.
+    sed -i '/iif lo accept/a\        ip daddr 224.0.0.251 udp dport 5353 accept             # mDNS: printers and scanners\n        ip6 daddr ff02::fb udp dport 5353 accept' /etc/nftables.conf
+    grep -q 'ip6 daddr ff02::fb udp dport 5353 accept' /etc/nftables.conf
+    launcher simple-scan >> /etc/milvagoos/dock
+fi
+if opt office; then
+    # The office suite is an X11 program: its launcher, and the documents
+    # opened from the file manager, go through milvagoos-x.
+    theirs=$(launcher onlyoffice-desktopeditors)
+    sed 's/^Exec=/Exec=milvagoos-x /' "$theirs" > $apps/milvagoos-office.desktop
+    grep -q '^Exec=milvagoos-x ' $apps/milvagoos-office.desktop
+    {
+        echo '[Default Applications]'
+        sed -n 's/^MimeType=//p' "$theirs" | tr ';' '\n' | sed -n 's/..*/&=milvagoos-office.desktop/p'
+    } > $apps/mimeapps.list
+    echo "$apps/milvagoos-office.desktop" >> /etc/milvagoos/dock
+fi
+if opt remote; then echo "$apps/milvagoos-remote.desktop" >> /etc/milvagoos/dock; else rm -f $apps/milvagoos-remote.desktop; fi
+if opt developer; then
+    echo "$apps/milvagoos-terminal.desktop" >> /etc/milvagoos/dock
+    echo "$apps/milvagoos-missions.desktop" >> /etc/milvagoos/dock   # agents, one box per mission
+    if has claude; then
+        # Claude Code wears the icon of Claude Desktop, whatever its package calls it.
+        icon=$(sed -n 's/^Icon=//p' "$(launcher claude-desktop)")
+        sed -i "s|^Icon=.*|Icon=$icon|" $apps/milvagoos-claude-code.desktop
+        echo "$apps/milvagoos-claude-code.desktop" >> /etc/milvagoos/dock
+    else
+        rm -f $apps/milvagoos-claude-code.desktop
+    fi
+    # Codex likewise, with ChatGPT's icon. Its place inside the ChatGPT
+    # package is not documented: if it moves, the launcher goes, not the install.
+    if has openai && [ -x /usr/local/bin/codex ]; then
+        icon=$(sed -n 's/^Icon=//p' "$(launcher chatgpt)")
+        sed -i "s|^Icon=.*|Icon=$icon|" $apps/milvagoos-codex.desktop
+        echo "$apps/milvagoos-codex.desktop" >> /etc/milvagoos/dock
+    else
+        rm -f $apps/milvagoos-codex.desktop /usr/local/bin/codex
+    fi
+    # The Vibe CLI likewise, with Vibe's icon.
+    if [ -x /usr/local/bin/vibe ]; then
+        icon=$(sed -n 's/^Icon=//p' "$(launcher vibe)")
+        sed -i "s|^Icon=.*|Icon=$icon|" $apps/milvagoos-vibe.desktop
+        echo "$apps/milvagoos-vibe.desktop" >> /etc/milvagoos/dock
+    else
+        rm -f $apps/milvagoos-vibe.desktop
+    fi
+    echo "$apps/milvagoos-code.desktop" >> /etc/milvagoos/dock
+else
+    rm -f $apps/milvagoos-terminal.desktop $apps/milvagoos-claude-code.desktop $apps/milvagoos-code.desktop $apps/milvagoos-vibe.desktop
+fi
+echo "$names" > /etc/milvagoos/names
+echo "$start" > /etc/milvagoos/start
+has gemini || rm -f $apps/milvagoos-gemini.desktop /usr/share/icons/hicolor/512x512/apps/milvagoos-gemini.png

@@ -1,0 +1,5 @@
+# Screen sharing (installs with that option): every request is put to the
+# person at the screen (milvagoos-setup share); no answer means no.
+[screencast]
+chooser_type=dmenu
+chooser_cmd=milvagoos-setup share

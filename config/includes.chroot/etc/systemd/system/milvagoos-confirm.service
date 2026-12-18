@@ -1,0 +1,7 @@
+[Unit]
+Description=Mark the running MilvagoOS image as good
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/milvagoos-update confirm

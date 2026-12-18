@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Remote desktop
+Name[fr]=Bureau à distance
+Name[es]=Escritorio remoto
+Name[pt_BR]=Área de trabalho remota
+Exec=milvagoos-remote
+Icon=/usr/share/icons/Adwaita/scalable/devices/computer.svg
+Categories=Network;RemoteAccess;

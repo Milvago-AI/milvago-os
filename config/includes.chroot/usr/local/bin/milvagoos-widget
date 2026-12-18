@@ -1,0 +1,142 @@
+#!/bin/sh
+# Desktop widgets: what the cards on the right of the desktop show. They are a
+# third bar, drawn under the windows (milvagoos-theme), which runs this:
+#   milvagoos-widget clock | calendar | system | security
+#   milvagoos-widget update      for the menu bar: an update waits for a
+#                                restart; nothing when none does
+#   milvagoos-widget sensors     for the menu bar: who is using the microphone,
+#                                the camera or the screen; nothing when nobody is
+# and gets one JSON object back, {"text": "Pango markup"}.
+set -u
+. /usr/share/milvagoos/palette.sh
+. /usr/share/milvagoos/strings.sh   # also sets LANG: month and day names
+
+dim() { printf "<span foreground='#%s'>%s</span>" "$TEXT2" "$1"; }
+heading() { printf "<span size='9000' weight='bold' letter_spacing='1400' foreground='#%s'>%s</span>\n<span size='4000'> </span>\n" "$ACCENT_TEXT" "$1"; }
+# Lines on standard input, as the bar's JSON.
+emit() {
+    awk 'BEGIN { printf "{\"text\": \"" }
+         { gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); printf "%s%s", (NR > 1 ? "\\n" : ""), $0 }
+         END { print "\"}" }'
+}
+# meter LABEL PERCENT: a label, its value, and a bar as wide as the card.
+meter() {
+    printf "%s  <b>%s %%</b>\n" "$(dim "$1")" "$2"
+    awk -v p="$2" -v on="$ACCENT_TEXT" -v off="$BORDER" 'BEGIN {
+        w = 47; n = int(p * w / 100 + 0.5); if (n > w) n = w
+        printf "<span font_family=\"monospace\" size=\"7000\"><span foreground=\"#%s\">", on
+        for (i = 0; i < n; i++) printf "━"
+        printf "</span><span foreground=\"#%s\">", off
+        for (i = n; i < w; i++) printf "━"
+        print "</span></span>\n<span size=\"3000\"> </span>" }'
+}
+mark() { # mark TEST LABEL: a full dot when the shell test TEST holds, a hollow one otherwise
+    if eval "$1"; then
+        printf "<span line_height='1.45'><span foreground='#%s'>●</span>  %s</span>\n" "$ACCENT_TEXT" "$2"
+    else
+        printf "<span line_height='1.45'><span foreground='#%s'>○</span>  %s</span>\n" "$TEXT3" "$(dim "$2")"
+    fi
+}
+
+case ${1:-} in
+clock)
+    {
+        heading "$L_W_HELLO $(id -un | tr a-z A-Z)"
+        printf "<span size='44000' weight='300'>%s</span>\n" "$(date +%H:%M)"
+        dim "$(date '+%A %-d %B')"
+        echo
+    } | emit
+    ;;
+calendar)
+    # ponytail: weeks start on Monday in every language; a Sunday start for
+    # some countries would follow the locale's first_weekday.
+    month=$(date +%Y-%m-01)
+    {
+        heading "$(date '+%B %Y' | sed 's/.*/\U&/')"
+        printf "<span font_family='monospace' size='10500' line_height='1.3'>"
+        row=
+        for day in 1 2 3 4 5 6 7; do   # 2024-01-01 was a Monday
+            row="$row  $(date -d "2024-01-0$day" +%a | cut -c1 | tr a-z A-Z) "
+        done
+        dim "$row"
+        echo
+        awk -v first="$(date -d "$month" +%u)" -v last="$(date -d "$month +1 month -1 day" +%-d)" \
+            -v today="$(date +%-d)" -v on="$ACCENT" 'BEGIN {
+            for (i = 1; i < first; i++) printf "    "
+            for (d = 1; d <= last; d++) {
+                if (d == today) printf "<span background=\"#%s\" foreground=\"#FFFFFF\">%3d </span>", on, d
+                else printf "%3d ", d
+                if ((first - 1 + d) % 7 == 0 && d < last) printf "\n"
+            }
+            print "</span>" }'
+    } | emit
+    ;;
+system)
+    # Processor: the share of time not idle since the previous call.
+    state=$XDG_RUNTIME_DIR/milvagoos-cpu
+    read -r _ user nice system idle wait irq soft steal _ < /proc/stat
+    total=$((user + nice + system + idle + wait + irq + soft + steal)) idle=$((idle + wait))
+    before="0 0"
+    [ ! -r "$state" ] || before=$(cat "$state")
+    echo "$total $idle" > "$state"
+    span=$((total - ${before% *}))
+    if [ "$span" -gt 0 ]; then cpu=$((100 * (span - (idle - ${before#* })) / span)); else cpu=0; fi
+    {
+        heading "$L_W_SYSTEM"
+        meter "$L_W_CPU" "$cpu"
+        meter "$L_W_MEM" "$(awk '/^MemTotal/ { t = $2 } /^MemAvailable/ { a = $2 } END { printf "%d", 100 * (t - a) / t }' /proc/meminfo)"
+        meter "$L_W_DISK" "$(df --output=pcent "$HOME" | tail -n 1 | tr -dc 0-9)"
+        battery=$(cat /sys/class/power_supply/BAT*/capacity 2>/dev/null | head -n 1)
+        [ -z "$battery" ] || meter "$L_W_BAT" "$battery"
+    } | emit
+    ;;
+security)
+    # Read from what any user can see: no root, nothing to trust but the kernel.
+    {
+        heading "$L_W_SECURITY"
+        mark "grep -qs '^CRYPT-VERITY' /sys/block/dm-*/dm/uuid" "$L_W_SEALED"
+        if [ "$(cat /etc/milvagoos/mode 2>/dev/null)" = personal ]; then
+            mark "mountpoint -q \"\$HOME\"" "$L_W_ENCRYPTED"
+        else
+            mark true "$L_W_STATELESS"
+        fi
+        mark "[ \"\$(od -An -t u1 -j4 -N1 /sys/firmware/efi/efivars/SecureBoot-* 2>/dev/null | tr -d ' ')\" = 1 ]" "$L_W_SECUREBOOT"
+        mark "[ -e /run/milvagoos-keys ]" "$L_KEY"
+        [ ! -s /etc/milvagoos/gateway ] || mark true "$L_W_GATEWAY"
+    } | emit
+    ;;
+update)
+    # milvagoos-update leaves the new image as "next" until it has started.
+    next=$(sed -n 's/^next=//p' /run/live/medium/boot/grub/grubenv 2> /dev/null)
+    case " $(cat /proc/cmdline) " in *" milvagoos.slot=$next "*) next= ;; esac
+    { [ -z "$next" ] || printf '↻ %s\n' "$L_UPD_READY"; } | emit
+    ;;
+sensors)
+    # Microphone: the programs recording from the sound server. Camera: the
+    # programs that hold a camera device open. Screen: the sharing service
+    # publishes a video source for as long as a share lasts.
+    # ponytail: a camera held by a program of another account, or by one that
+    # hides its open files from its own user, is not seen; a root-side probe
+    # is the upgrade. A full-screen window covers the bar, and this with it.
+    nodes=$(pw-cli ls Node 2> /dev/null)
+    mic=$(printf '%s\n' "$nodes" | awk '
+        function out() { if (class == "Stream/Input/Audio" && name != "") print name; name = class = "" }
+        function value(s) { sub(/^[^"]*"/, "", s); sub(/"[^"]*$/, "", s); return s }
+        /id [0-9]+, type/ { out() }
+        /node\.name = / { name = value($0) }
+        /media\.class = / { class = value($0) }
+        END { out() }' | sort -u | paste -sd, -)
+    cam=$(find /proc/[0-9]*/fd -lname '/dev/video*' 2> /dev/null | cut -d/ -f3 | sort -u |
+        while read -r pid; do cat "/proc/$pid/comm" 2> /dev/null; done | grep -vxE 'pipewire|wireplumber' | sort -u | paste -sd, -)
+    {
+        [ -z "$mic" ] || printf '● %s : %s   ' "$L_S_IN" "$mic"
+        [ -z "$cam" ] || printf '● %s : %s   ' "$L_S_CAM" "$cam"
+        case $nodes in *xdg-desktop-portal-wlr*) printf '● %s   ' "$L_USE_SCREEN" ;; esac
+        echo
+    } | sed -e 's/ *$//' -e 's/&/\&amp;/g' -e 's/</\&lt;/g' | emit
+    ;;
+*)
+    echo "usage: milvagoos-widget clock|calendar|system|security|update|sensors" >&2
+    exit 2
+    ;;
+esac

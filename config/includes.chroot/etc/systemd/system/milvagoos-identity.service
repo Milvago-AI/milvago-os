@@ -1,0 +1,20 @@
+# Company accounts (milvagoos-install --identity): the machine's registration
+# and the sign-in service's cache come back from their partition before that
+# service starts (/usr/local/sbin/milvagoos-identity). Enabled by
+# milvagoos-provision on those installs only; himmelblaud requires it.
+[Unit]
+Description=MilvagoOS identity store
+# The partition and the TPM are waited for by the script, not here: a device
+# that never shows up then fails this service, which says so on the first
+# console (OnFailure), where a Requires= on it would stop it in silence.
+After=local-fs.target
+Before=himmelblaud.service himmelblaud-tasks.service
+OnFailure=milvagoos-identity-report.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/milvagoos-identity
+
+[Install]
+WantedBy=multi-user.target

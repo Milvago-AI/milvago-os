@@ -1,0 +1,19 @@
+/* The welcome: the dialog look, a larger pane with the Milvago symbol above
+   the text (template, same tokens as assistant.css). */
+@import url("../../assistant/gtk-3.0/gtk.css");
+#yad-dialog-window {
+    border-radius: 36px;
+}
+#yad-dialog-label {
+    background-image: url("/usr/share/milvagoos/brand/@SYMBOL@");
+    background-repeat: no-repeat;
+    background-position: center top;
+    background-size: 88px 88px;
+    padding-top: 124px;
+}
+#yad-dialog-window buttonbox {
+    margin-top: 30px;
+}
+#yad-dialog-window button {
+    padding: 11px 34px;
+}

@@ -1,0 +1,117 @@
+#!/bin/sh
+# The developer box: runs a command that sees the system read-only, a home of
+# its own, and nothing else of the user's.
+#   milvagoos-box [--gui] [COMMAND...]      default command: a shell
+#   milvagoos-box --mission NAME [COMMAND...]   an agent's mission (below)
+# Inside: /usr and /etc read-only, private /tmp, /run and /var, and the folder
+# ~/Dev of the real home as the whole home. Out of its sight: the browser and
+# assistant sessions, saved networks, the password check, the system services.
+# Same network as the desktop: git, the assistants' servers, Ollama on localhost.
+# --gui lets the command open windows (the editor): it gets the compositor's
+# socket and the graphics card, nothing else. A Wayland window cannot read
+# what is typed in the others.
+# ponytail: the compositor still lets any program with a window capture the
+# screen and read the clipboard; closing that takes a restricted socket for
+# the box (the security-context protocol), which bubblewrap does not set up.
+# ponytail: no administrator inside, hence no apt: pip, npm and cargo install
+# in the home; system packages go in a container (below).
+#
+# Containers (Podman, with the docker and compose commands). The box cannot
+# run them itself: a container switches to other user ids (a database's own
+# account), and the box has one. So the engine runs in a second box,
+#   milvagoos-box --containers
+# started with the first developer box and stopped with the session. It sees
+# exactly what the developer box sees, and its user holds a range of ids
+# (/etc/subuid) instead of one. The developer box reaches it through one
+# socket; podman and docker there are clients of it. What a container can be
+# given (-v) is therefore what the box already has: ~/Dev, never the real home.
+# Published ports listen on this machine; the firewall keeps the network out.
+# ponytail: no cgroups in there, so no memory or CPU limit per container and
+# no "podman stats"; that takes the user's systemd session inside the box.
+# ponytail: a file a container writes into ~/Dev under another id belongs to
+# an id of the range: delete it from a container, not from the file manager.
+# ponytail: on an install with --gateway the engine is not told the proxy, so
+# images cannot be pulled; pass the session's proxy variables to the service.
+set -eu
+gui= mission= service=
+[ "${1:-}" != --gui ] || { gui=1; shift; }
+[ "${1:-}" != --mission ] || { mission=${2:?--mission needs a name}; shift 2; }
+[ "${1:-}" != --containers ] ||
+    { service=1; set -- podman system service --time=0 "unix://$XDG_RUNTIME_DIR/podman/podman.sock"; }
+[ $# -gt 0 ] || set -- bash
+# rtk for Codex (Claude Code gets it system-wide, /etc/claude-code): Codex
+# reads its hooks from the home, and the box has its own. rtk's own setup
+# writes them there, once; it runs inside the box, whose paths it records.
+if [ -z "$mission$service" ] && [ -x /usr/local/bin/codex ]; then
+    set -- sh -c '[ -e "$HOME/.codex/hooks.json" ] || rtk init -g --codex < /dev/null > /dev/null 2>&1; exec "$@"' sh "$@"
+fi
+# The developer box makes its own user namespace, holding the one user.
+outer= spaces='--unshare-all --share-net'
+mkdir -p "$HOME/Dev"
+
+if [ -n "$gui" ]; then
+    socket=$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY
+    set -- --ro-bind "$socket" "$socket" --ro-bind /sys /sys --dev-bind-try /dev/dri /dev/dri -- "$@"
+else
+    set -- --unsetenv WAYLAND_DISPLAY -- "$@"
+fi
+# A mission (milvagoos-setup missions) is a narrower box for an agent: of
+# ~/Dev it sees the mission's folder and Claude Code's sign-in, and nothing
+# else: no other project, no SSH key, no git credential. Each tool call is
+# written by a hook (milvagoos-journal, /etc/claude-code) to /run/journal, a
+# pipe whose other end is appended, out here, to a file the box cannot see:
+# the agent can add lines, never remove one. The box runs as one systemd
+# scope, which is what freezes and thaws the whole of it.
+if [ -n "$mission" ]; then
+    case $mission in *[!a-z0-9-]*) echo "bad mission name" >&2; exit 2 ;; esac
+    work=$HOME/Dev/missions/$mission
+    log=$HOME/.local/share/milvagoos/missions/$mission.log
+    pipe=$XDG_RUNTIME_DIR/milvagoos-mission-$mission
+    mkdir -p "$work" "$HOME/Dev/.claude" "${log%/*}"
+    [ -p "$pipe" ] || mkfifo -m 600 "$pipe"
+    set -- --tmpfs "$HOME" --bind "$HOME/Dev/.claude" "$HOME/.claude" --setenv CLAUDE_CONFIG_DIR "$HOME/.claude" \
+        --bind "$work" "$HOME/$mission" --chdir "$HOME/$mission" --bind "$pipe" /run/journal "$@"
+else
+    set -- --bind "$HOME/Dev" "$HOME" --chdir "$HOME" "$@"
+    sockets=$XDG_RUNTIME_DIR/milvagoos-podman
+    if [ -n "$service" ]; then
+        # The engine's box: entered through Podman's own namespace (the user
+        # and the range of ids), with what the engine cannot do without: the
+        # control groups' folder, which it reads at start, and the device its
+        # network helper makes the containers' interface from.
+        mkdir -p "$sockets"
+        set -- --bind "$sockets" "$XDG_RUNTIME_DIR/podman" --ro-bind /sys/fs/cgroup /sys/fs/cgroup \
+            --dev-bind /dev/net/tun /dev/net/tun "$@"
+        outer='podman unshare' spaces='--unshare-ipc --unshare-pid --unshare-uts --unshare-cgroup-try'
+    elif command -v podman > /dev/null; then
+        mkdir -p "$sockets"
+        if ! systemctl --user --quiet is-active milvagoos-containers; then
+            systemd-run --user --quiet --collect --unit milvagoos-containers "$0" --containers
+            n=0   # a command given to this box may use the engine at once
+            until [ -S "$sockets/podman.sock" ] || [ "$n" -ge 50 ]; do sleep 0.1; n=$((n + 1)); done
+        fi
+        socket=unix://$XDG_RUNTIME_DIR/podman/podman.sock
+        set -- --bind "$sockets" "$XDG_RUNTIME_DIR/podman" --setenv CONTAINER_HOST "$socket" --setenv DOCKER_HOST "$socket" "$@"
+    fi
+fi
+# Only what is listed here exists inside. --unshare-all: own process list, own
+# IPC, no view of the session's; --share-net gives the network back. Its own
+# machine name, so the shell's prompt says where you are.
+# shellcheck disable=SC2086  # $outer and $spaces are lists
+set -- $outer bwrap $spaces --die-with-parent --hostname devbox --unsetenv DISPLAY \
+    --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/sbin /sbin \
+    --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
+    --ro-bind /etc /etc --ro-bind-try /opt /opt \
+    --proc /proc --dev /dev --tmpfs /tmp --tmpfs /run --tmpfs /var --dir /var/tmp \
+    --perms 700 --dir "$XDG_RUNTIME_DIR" \
+    --unsetenv DBUS_SESSION_BUS_ADDRESS --unsetenv SSH_AUTH_SOCK \
+    "$@"
+[ -n "$mission" ] || exec "$@"
+(while [ -p "$pipe" ]; do cat "$pipe"; done >> "$log") &
+reader=$!
+status=0
+systemd-run --user --scope --quiet --collect --unit "milvagoos-mission-$mission" "$@" || status=$?
+rm -f "$pipe"
+pkill -P "$reader" 2> /dev/null || true
+kill "$reader" 2> /dev/null || true
+exit "$status"

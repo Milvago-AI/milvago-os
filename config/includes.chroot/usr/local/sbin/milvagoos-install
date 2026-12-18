@@ -1,0 +1,377 @@
+#!/bin/bash
+# Installs MilvagoOS, erasing what it is given. Root, from the install medium:
+# called by the installer screens (milvagoos-installer), or typed in the
+# advanced console (boot entry "advanced install"). See usage below.
+# Prints its progress as "PERCENT STEP" lines; details go to standard error.
+#
+# Whole-disk layout (GPT): BIOS boot 1 MiB, EFI 300 MiB, system 16 GiB (two
+# image slots and the room to build one; 28 GiB with the NVIDIA driver), then
+# the encrypted data partition (personal), or with --identity 256 MiB for the
+# machine's registration.
+set -euo pipefail
+. /usr/share/milvagoos/system.sh
+
+usage() {
+    cat <<'EOF'
+MilvagoOS advanced install
+
+  milvagoos-install [OPTION...] TARGET LANG KEYBOARD TIMEZONE MODE USER ASSISTANT...
+
+  TARGET     /dev/DISK           the whole disk is erased and laid out (BIOS and UEFI)
+             ESP,SYSTEM[,DATA]   your own partitions, on one GPT disk (UEFI only):
+                                 SYSTEM (12 GiB or more, 24 with --nvidia) and DATA are erased; ESP is
+                                 kept if already FAT, and gets EFI/BOOT/BOOTX64.EFI.
+                                 With --identity the third one (64 MiB or more, erased)
+                                 holds the machine's registration instead
+  LANG       en fr es pt
+  KEYBOARD   us fr es br de ...  (XKB layout), or LAYOUT:VARIANT (fr:bepo, us:intl)
+  TIMEZONE   UTC, Europe/Paris ...
+  MODE       personal            files kept in DATA, encrypted with the password
+             stateless           nothing kept between two starts; takes no DATA
+  USER       the account's name; its password is asked for, or read from
+             standard input when that is not a terminal, then root's
+             (the administrator's: system actions from the desktop and the
+             rescue console on Ctrl+Alt+F2), on the line after it
+  ASSISTANT  claude openai gemini mistral, one or more
+  OPTION     --printing      printing and scanning (driverless network and USB devices)
+             --office        ONLYOFFICE Desktop Editors, for work without a connection
+             --remote        Windows remote desktop and RemoteApp (FreeRDP)
+             --vpn           VPN: WireGuard and OpenVPN files, and openconnect for
+                             Fortinet, Cisco AnyConnect, GlobalProtect and Ivanti gateways
+             --screenshare   screen sharing in video calls (asked for each time)
+             --bluetooth     Bluetooth devices (headsets, speakers, mice); without it
+                             the system refuses to load the Bluetooth driver
+             --developer     terminal, git, compilers, Visual Studio Code, Ollama,
+                             containers (Podman, with the docker and compose commands),
+                             Claude Code with the claude assistant, Codex with openai;
+                             all in a box that sees none of the user's other files
+             --nvidia        with --developer: the NVIDIA driver, so Ollama runs models
+                             on the graphics card (CUDA). Set by itself when the
+                             machine has an NVIDIA card. With Secure Boot on, the
+                             first restart asks for a code this install prints.
+             --identity entra:DOMAIN   company accounts (Microsoft Entra ID, through
+                             Himmelblau): each person signs in with a work address
+                             of that domain, and no local account can. MODE is then
+                             stateless and USER is - (only root's password is asked). Needs a
+                             TPM 2.0 chip, which seals the machine's registration,
+                             and the Internet at each person's first sign-in.
+                             Not with --developer yet.
+             --soft-keys     with --identity, on a TPM that cannot hold the sign-in
+                             keys (a virtual machine's, often): they are kept on
+                             the disk, encrypted with a secret only that TPM opens.
+                             Ignored where the TPM can hold them.
+             --name NAME     the machine's name on the network (default: milvagoos, which
+                             tells a network nothing): lower-case letters, digits, -
+             --ssh-key FILE  OpenSSH public keys, one per line: installs an SSH server
+                             that lets root in with those keys only. Without it, none.
+             --network       carry this medium's saved network settings (fixed address,
+                             name servers; Wi-Fi and its password on a personal
+                             install only, where they are encrypted) to the installed system.
+                             Set them first: nmcli connection modify ...
+             --proxy http://HOST:PORT   the site's HTTP proxy, for this install's downloads
+                             and for the installed system (programs are told; nothing
+                             is enforced: see --gateway). No user name or password.
+             --no-proxy LIST addresses reached without the proxy, comma-separated
+             --gateway IP:PORT  an HTTP proxy every connection must go through (this
+                             install's downloads too). The firewall then lets nothing
+                             out any other way: no DNS, no local network, no direct
+                             Internet. IPv4 address, not a name.
+
+First:    lsblk     fdisk /dev/DISK     nmcli device wifi connect NAME --ask
+Example:  milvagoos-install --ssh-key /mnt/admin.pub \
+              /dev/nvme0n1p1,/dev/nvme0n1p5,/dev/nvme0n1p6 en us UTC personal dev1 claude
+EOF
+}
+die() { echo "milvagoos-install: $*" >&2; exit 1; }
+partn() { cat "/sys/class/block/$(lsblk -dno KNAME "$1")/partition"; }   # a partition's number
+
+ssh_key= gateway= proxy= noproxy= network= identity= soft_keys= name=milvagoos options=()
+while [[ ${1:-} == --* ]]; do
+    case $1 in
+        --help) usage; exit 0 ;;
+        --network) network=1; shift ;;
+        --proxy) proxy=${2:?--proxy needs http://HOST:PORT}; shift 2 ;;
+        --no-proxy) noproxy=${2:?--no-proxy needs a list}; shift 2 ;;
+        --printing|--office|--remote|--bluetooth|--vpn|--screenshare|--developer|--nvidia) options+=("${1#--}"); shift ;;
+        --name) name=${2:?--name needs a name}; shift 2 ;;
+        --identity) identity=${2:?--identity needs entra:DOMAIN}; shift 2 ;;
+        --soft-keys) soft_keys=1; shift ;;
+        --ssh-key) ssh_key=${2:?--ssh-key needs a file}; shift 2 ;;
+        --gateway) gateway=${2:?--gateway needs IP:PORT}; shift 2 ;;
+        *) die "unknown option: $1" ;;
+    esac
+done
+(($# >= 7)) || { usage >&2; exit 2; }
+target=$1 lang=$2 keyboard=$3 timezone=$4 mode=$5 user=$6
+shift 6
+ecosystems=("$@")
+
+# Every value arrives from a screen or a keyboard: check them all before
+# touching the disk.
+[[ $lang =~ ^(en|fr|es|pt)$ ]] || die "unknown language"
+[[ $keyboard =~ ^[a-z]{2,8}(:[A-Za-z0-9_-]{1,32})?$ ]] || die "bad keyboard layout"
+[[ $timezone =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}$ && -f /usr/share/zoneinfo/$timezone ]] || die "unknown timezone"
+[[ $mode =~ ^(personal|stateless)$ ]] || die "unknown mode"
+if [[ -n $identity ]]; then
+    # Company accounts. The domain ends up in the sign-in service's settings.
+    label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
+    [[ $identity =~ ^entra:$label(\.$label)+$ && ${#identity} -le 259 ]] || die "--identity takes entra:DOMAIN, like entra:company.com"
+    [[ $mode == stateless && $user == - ]] || die "--identity goes with MODE stateless and USER -: nobody has an account on the machine itself"
+    [[ $(cat /sys/class/tpm/tpm0/tpm_version_major 2> /dev/null) == 2 ]] || die "--identity needs a TPM 2.0 chip, and this machine shows none"
+    # The sign-in keys in the TPM, where it can hold them (system.sh).
+    hsm=tpm
+    tpm_keeps_keys || { (($? == 1)) && [[ -n $soft_keys ]] || die "this machine's TPM cannot hold the sign-in keys (a virtual machine's, often): --soft-keys keeps them on the disk, encrypted with a secret only this TPM opens"; hsm=soft; }
+    user=ai   # the image's placeholder account stays as it is: locked
+fi
+[[ $user =~ ^[a-z][a-z0-9-]{0,30}$ ]] || die "bad user name: lower-case letters, digits and -, starting with a letter"
+# "ai" is the image's own placeholder account; any other existing name is taken.
+[[ $user == ai ]] || ! { getent passwd "$user" || getent group "$user"; } > /dev/null || die "the name $user is reserved"
+[[ $name =~ ^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$ ]] || die "bad machine name: lower-case letters, digits and -, 32 at most"
+for e in "${ecosystems[@]}"; do [[ $e =~ ^(claude|openai|gemini|mistral)$ ]] || die "unknown assistant: $e"; done
+if [[ -n $gateway ]]; then
+    # This value ends up in firewall rules and proxy settings: digits and dots only.
+    octet='(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])'
+    [[ $gateway =~ ^($octet\.){3}$octet:[1-9][0-9]{0,4}$ ]] && ((${gateway##*:} <= 65535)) || die "--gateway takes IPV4:PORT, like 10.0.0.1:3128"
+    [[ -z $proxy ]] || die "--gateway is the proxy: --proxy does not go with it"
+fi
+# These two end up in the system's settings, in apt's and in the browser's.
+if [[ -n $proxy ]]; then
+    [[ $proxy =~ ^http://[A-Za-z0-9.-]+:[1-9][0-9]{0,4}$ ]] && ((${proxy##*:} <= 65535)) || die "--proxy takes http://HOST:PORT, like http://proxy.example:3128"
+    proxy=${proxy#http://}
+fi
+[[ -z $noproxy || ( -n $proxy && $noproxy =~ ^[A-Za-z0-9.*_/-]+(,[A-Za-z0-9.*_/-]+)*$ ) ]] || die "--no-proxy takes names or addresses separated by commas, with --proxy"
+
+# Developer mode on a machine with an NVIDIA graphics card (PCI vendor 10de,
+# display class 03) gets the NVIDIA driver: seen here, the install of the
+# packages (milvagoos-provision) has no view of the hardware.
+developer= nvidia=
+for o in "${options[@]}"; do
+    case $o in developer) developer=1 ;; nvidia) nvidia=1 ;; esac
+done
+[[ -z $nvidia || -n $developer ]] || die "--nvidia goes with --developer"
+# The developer box and its containers are built around the one local account.
+[[ -z $identity || -z $developer ]] || die "--identity does not go with --developer yet"
+if [[ -n $developer && -z $nvidia ]]; then
+    for d in /sys/bus/pci/devices/*; do
+        if [[ $(cat "$d/vendor") == 0x10de && $(cat "$d/class") == 0x03* ]]; then nvidia=1; fi
+    done
+    [[ -z $nvidia ]] || options+=(nvidia)
+fi
+# The driver and its CUDA libraries make a system image of 5 GiB (measured
+# with every option), against 16 GiB for two images and the room to build one.
+# disk_min is in GB (10^9 bytes), as disks are sold and as the screens and the
+# README say it.
+sys_size=16 sys_min=12 disk_min=25
+[[ -z $nvidia ]] || sys_size=28 sys_min=24 disk_min=40
+
+medium=$(findmnt -no SOURCE /run/live/medium)
+medium_disk=$(lsblk -dnpo PKNAME "$medium")
+disk= custom= p_esp= p_sys= p_data= p_id=
+if [[ $target == *,* ]]; then
+    custom=1
+    IFS=, read -r p_esp p_sys p_data extra <<< "$target"
+    [[ -n $p_esp && -n $p_sys && -z $extra ]] || die "TARGET is ESP,SYSTEM or ESP,SYSTEM,DATA"
+    [[ $p_esp != "$p_sys" && $p_esp != "$p_data" && $p_sys != "$p_data" ]] || die "the same partition is given twice"
+    for p in "$p_esp" "$p_sys" ${p_data:+"$p_data"}; do
+        [[ $(lsblk -dno TYPE "$p" 2>/dev/null) == part ]] || die "$p is not a partition"
+        [[ ${disk:=$(lsblk -dnpo PKNAME "$p")} == "$(lsblk -dnpo PKNAME "$p")" ]] || die "the partitions must be on one disk"
+    done
+    [[ $(lsblk -dno PTTYPE "$disk") == gpt ]] || die "$disk has no GPT partition table"
+    (($(lsblk -dbno SIZE "$p_sys") >= sys_min * 2 ** 30)) || die "$p_sys is smaller than $sys_min GiB"
+    if [[ -n $identity ]]; then
+        # The third partition holds the machine's registration, not files.
+        p_id=$p_data p_data=
+        [[ -n $p_id ]] || die "--identity needs a third partition, for the machine's registration"
+        (($(lsblk -dbno SIZE "$p_id") >= 64 * 2 ** 20)) || die "$p_id is smaller than 64 MiB"
+    fi
+    [[ $mode != personal || -n $p_data ]] || die "personal mode needs a DATA partition"
+    [[ $mode != stateless || -z $p_data ]] || die "stateless mode takes no DATA partition"
+    erased="$p_sys${p_data:+ and $p_data}${p_id:+ and $p_id}"
+else
+    disk=$target
+    [[ $(lsblk -dno TYPE "$disk" 2>/dev/null) == disk ]] || die "$disk is not a disk"
+    (($(lsblk -dbno SIZE "$disk") >= disk_min * 10 ** 9)) || die "$disk is smaller than $disk_min GB"
+    erased=$disk
+fi
+[[ $disk != "${medium_disk:-$medium}" ]] || die "$disk is the install medium"
+
+keys=
+if [[ -n $ssh_key ]]; then
+    [[ -f $ssh_key ]] || die "$ssh_key: no such file"
+    keys=$(tr -d '\r' < "$ssh_key")
+    key='^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+=*( [^[:cntrl:]]*)?$'
+    [[ -n $keys ]] && ! grep -Evq "$key" <<< "$keys" || die "$ssh_key: only OpenSSH public keys, one per line"
+fi
+
+# The password opens the session. In personal mode it is also the key of the
+# encrypted data partition, and nothing derived from it is stored elsewhere.
+# With --identity there is none: the company's sign-in service checks each
+# person, and nothing of theirs is stored by this install.
+# Root's password is the administrator's: it approves the system's own
+# actions from the desktop (going back to the previous image) and opens the
+# rescue console on Ctrl+Alt+F2. Asked for every install, company accounts too.
+password= root=
+if [[ -t 0 ]]; then
+    if [[ -z $identity ]]; then
+        read -rsp "Password for $user (8 characters at least): " password; echo
+        read -rsp "Again: " again; echo
+        [[ $password == "$again" ]] || die "the two entries differ"
+    fi
+    read -rsp "Password for root, the administrator (8 characters at least): " root; echo
+    read -rsp "Again: " again; echo
+    [[ $root == "$again" ]] || die "the two entries differ"
+    read -rp "Everything on $erased will be erased. Type YES to go on: " sure
+    [[ $sure == YES ]] || die "cancelled, nothing was changed"
+else
+    # One line each: the account's password (none with --identity), root's.
+    [[ -n $identity ]] || IFS= read -r password || true
+    IFS= read -r root || true
+fi
+if [[ -z $identity ]]; then
+    ((${#password} >= 8)) || die "password shorter than 8 characters"
+    [[ $password != *[[:cntrl:]]* ]] || die "control character in the password"
+fi
+((${#root} >= 8)) || die "root's password shorter than 8 characters"
+[[ $root != *[[:cntrl:]]* ]] || die "control character in root's password"
+
+sys=/run/milvagoos/sys
+esp=/run/milvagoos/esp
+data=/run/milvagoos/data
+cleanup() {
+    tree_drop "$sys/work" 2>/dev/null || true
+    umount "$esp" "$data" "$sys" 2>/dev/null || true
+    cryptsetup close milvagoos-data 2>/dev/null || true
+}
+trap cleanup EXIT
+cleanup
+mkdir -p "$sys" "$esp" "$data"
+
+echo "3 disk"
+if [[ -z $custom ]]; then
+    {
+        echo "label: gpt"
+        echo "size=1MiB, type=21686148-6449-6E6F-744E-656564454649, name=milvagoos-bios"
+        echo "size=300MiB, type=U, name=milvagoos-esp"
+        echo "size=${sys_size}GiB, type=L, name=milvagoos-sys"
+        [[ $mode != personal ]] || echo "type=L, name=milvagoos-data"
+        [[ -z $identity ]] || echo "size=256MiB, type=L, name=milvagoos-id"
+    } | sfdisk --quiet --wipe always --wipe-partitions always "$disk" >&2
+    udevadm settle
+    mapfile -t part < <(lsblk -lnpo NAME "$disk" | tail -n +2)
+    p_esp=${part[1]} p_sys=${part[2]} p_data=${part[3]:-}
+    [[ -z $identity ]] || p_id=$p_data p_data=
+    mkfs.vfat -F 32 -n MILVAGO-EFI "$p_esp" >&2
+else
+    # The running system finds its data partition by this name (system.sh).
+    sfdisk --quiet --part-label "$disk" "$(partn "$p_sys")" milvagoos-sys >&2
+    [[ -z $p_data ]] || sfdisk --quiet --part-label "$disk" "$(partn "$p_data")" milvagoos-data >&2
+    [[ -z $p_id ]] || sfdisk --quiet --part-label "$disk" "$(partn "$p_id")" milvagoos-id >&2
+    udevadm settle
+    [[ $(blkid -o value -s TYPE "$p_esp") == vfat ]] || mkfs.vfat -F 32 -n MILVAGO-EFI "$p_esp" >&2
+fi
+mkfs.ext4 -q -F -L milvagoos-sys "$p_sys" >&2
+# The machine's registration with the company's directory and the sign-in
+# service's cache (milvagoos-identity). Not encrypted: what matters in it is
+# bound to this machine's TPM, which holds the keys.
+[[ -z $p_id ]] || mkfs.ext4 -q -F -L milvagoos-id "$p_id" >&2
+if [[ -n $p_data ]]; then
+    # printf, not echo: the key is the exact bytes typed, no newline.
+    printf %s "$password" | cryptsetup luksFormat --type luks2 --batch-mode --key-file=- "$p_data" >&2
+    printf %s "$password" | cryptsetup open --key-file=- "$p_data" milvagoos-data >&2
+    mkfs.ext4 -q -L milvagoos-data /dev/mapper/milvagoos-data >&2
+    mount /dev/mapper/milvagoos-data "$data"
+    mkdir -m 700 "$data/home" "$data/nm"
+    chown 1000:1000 "$data/home"   # the desktop's one account, whatever its name
+    # --network: this medium's saved connections, Wi-Fi passwords included,
+    # go where the installed system keeps its own: with the user's files.
+    [[ -z $network ]] || cp -a /etc/NetworkManager/system-connections/. "$data/nm/"
+    umount "$data"
+    cryptsetup close milvagoos-data
+fi
+mount "$p_sys" "$sys"
+
+echo "12 system"
+tree_open /run/live/medium/live/filesystem.squashfs "$sys/work" >&2
+[[ -z $keys ]] || install -D -m 644 /dev/stdin "$sys/work/etc/ssh/authorized_keys/root" <<< "$keys"
+# The machine's name, in the two files that hold it.
+echo "$name" > "$sys/work/etc/hostname"
+sed -i "s/\bmilvagoos\b/$name/" "$sys/work/etc/hosts"
+grep -qw "$name" "$sys/work/etc/hosts"
+# What to add is asked of milvagoos-provision by an empty file per option.
+for o in "${options[@]}"; do install -D -m 644 /dev/null "$sys/work/etc/milvagoos/$o"; done
+[[ -z $gateway ]] || install -D -m 644 /dev/stdin "$sys/work/etc/milvagoos/gateway" <<< "$gateway"
+[[ -z $identity ]] || install -D -m 644 /dev/stdin "$sys/work/etc/milvagoos/identity" <<< "$identity"
+[[ -z $identity || $hsm == tpm ]] || install -D -m 644 /dev/null "$sys/work/etc/milvagoos/soft-keys"
+[[ -z $proxy ]] || install -D -m 644 /dev/stdin "$sys/work/etc/milvagoos/proxy" <<< "$proxy"
+[[ -z $noproxy ]] || install -D -m 644 /dev/stdin "$sys/work/etc/milvagoos/noproxy" <<< "$noproxy"
+# --network: the system image is not encrypted, so only what holds no secret
+# goes in: wired connections (a fixed address, name servers). They apply from
+# the start, before anyone signs in. A personal install has the same files
+# with its data (above), which take their place at sign-in: same connection,
+# nothing changes. Stateless: Wi-Fi is asked again in the session, which can
+# keep it (Settings).
+if [[ -n $network ]]; then
+    for f in /etc/NetworkManager/system-connections/*; do
+        [[ -f $f ]] && grep -qx 'type=ethernet' "$f" && ! grep -q '^\[802-1x\]' "$f" || continue
+        install -D -m 600 -t "$sys/work/etc/NetworkManager/system-connections" "$f"
+    done
+fi
+echo "25 apps"
+chroot "$sys/work" /usr/local/sbin/milvagoos-provision install \
+    "$lang" "$keyboard" "$timezone" "$mode" "$user" "${ecosystems[@]}" >&2
+# Stateless: no encrypted partition to check the password against, so its hash
+# (yescrypt) goes into the system image.
+# ponytail: that image is sealed, not secret: whoever holds the disk can read
+# the hash. Encrypting the system partition is the upgrade.
+[[ $mode != stateless || -n $identity ]] || printf '%s:%s\n' "$user" "$password" | chroot "$sys/work" chpasswd >&2
+# Root's hash goes into the system image on every kind of install: the
+# rescue console checks it there, before any data partition is open.
+# ponytail: same as above, readable by whoever holds the disk.
+printf 'root:%s\n' "$root" | chroot "$sys/work" chpasswd >&2
+# The NVIDIA driver was built on this machine and signed with a key made here
+# (DKMS). With Secure Boot on, the kernel loads only what is signed with a key
+# the firmware was told to trust: this asks the firmware to add that key. It
+# does so at the next start, on a screen of its own (MOK management), once the
+# person types the code below: proof that someone at the machine wants it.
+# That screen reads a US keyboard: the code uses only letters that sit on the
+# same keys on QWERTY, AZERTY and QWERTZ keyboards.
+# ponytail: the key's private half stays in the system image (root only,
+# sealed, not encrypted): whoever takes the disk can sign a driver this machine
+# will load. Deleting it after each build would mean this screen at every
+# kernel update. Secure Boot turned on after the install: the driver stops
+# loading (Ollama falls back to the processor) until someone runs
+# "mokutil --import /var/lib/dkms/mok.pub".
+rm -f /run/milvagoos/key-code
+if [[ -n $nvidia ]] && mokutil --sb-state 2> /dev/null | grep -q enabled; then
+    code=$(tr -dc ertuiopsdfghjklxcvbn < /dev/urandom | head -c 8 || true)
+    ((${#code} == 8))
+    printf '%s\n%s\n' "$code" "$code" | mokutil --import "$sys/work/var/lib/dkms/mok.pub" >&2
+    echo "$code" > /run/milvagoos/key-code
+    echo "At the first restart, a blue screen asks about a key: Enroll MOK, Continue, Yes, then type $code" >&2
+fi
+echo "75 image"
+tree_pack "$sys/work" "$sys/slot-a" >&2
+tree_drop "$sys/work"
+
+echo "92 boot"
+uuid=$(blkid -o value -s UUID "$p_sys")
+mkdir -p "$sys/boot/grub"
+sed "s/@UUID@/$uuid/" /usr/share/milvagoos/grub.cfg > "$sys/boot/grub/grub.cfg"
+grub-editenv "$sys/boot/grub/grubenv" create
+grub-editenv "$sys/boot/grub/grubenv" set slot=a
+# Old machines (BIOS): GRUB in the boot partition of the layout made above.
+[[ -n $custom ]] || grub-install --target=i386-pc --boot-directory="$sys/boot" "$disk" >&2
+# Recent machines (UEFI): Debian's signed loader on the firmware's default
+# path, so it starts with Secure Boot on and needs no firmware boot entry. That
+# loader reads EFI/debian/grub.cfg, which hands over to the real one.
+# ponytail: on an ESP shared with another system this takes the default path
+# only; add a firmware boot entry (efibootmgr) if dual boot is ever wanted.
+mount "$p_esp" "$esp"
+mkdir -p "$esp/EFI/BOOT" "$esp/EFI/debian"
+cp /usr/lib/shim/shimx64.efi.signed "$esp/EFI/BOOT/BOOTX64.EFI"
+cp /usr/lib/shim/mmx64.efi.signed "$esp/EFI/BOOT/mmx64.efi"
+cp /usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed "$esp/EFI/BOOT/grubx64.efi"
+printf 'search --no-floppy --fs-uuid --set=root %s\nset prefix=($root)/boot/grub\nconfigfile $prefix/grub.cfg\n' "$uuid" \
+    > "$esp/EFI/debian/grub.cfg"
+sync
+echo "100 done"

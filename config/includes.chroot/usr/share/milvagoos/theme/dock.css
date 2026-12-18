@@ -1,0 +1,48 @@
+/* MilvagoOS dock (milvagoos-dock; template: milvagoos-theme fills in the
+   @TOKENS@). A capsule of glass at the bottom, centered, only as wide as its
+   icons; a dot of the accent under each app that has a window open. */
+* {
+    font-family: Inter;
+    font-size: 13px;
+    border: none;
+    box-shadow: none;
+    text-shadow: none;
+}
+window { background: transparent; }
+#capsule {
+    background: alpha(#@SURFACE@, @GLASS_A@);
+    /* A capsule. Its edge (the bend, the line of light) is drawn by the
+       compositor's glass plugin, from this shape. */
+    border-radius: 34px;
+    padding: 8px 18px 3px;
+    margin-top: 6px;
+}
+#capsule button {
+    background: none;
+    padding: 0 2px;
+    border-radius: 16px;
+    transition: background-color 150ms;
+}
+#capsule button:hover { background: alpha(#@TEXT@, 0.10); }
+#dot {
+    min-width: 5px;
+    min-height: 5px;
+    border-radius: 3px;
+    margin: 3px 0 2px;
+    background: transparent;
+}
+#dot.running { background: #@ACCENT@; }
+/* Under the capsule: its margin to the screen's edge, and what brings a
+   hidden dock back under the pointer. */
+#edge { min-height: 10px; }
+/* The right-click menu: a pane of glass like the menu bar's. */
+menu {
+    background-color: alpha(#@SURFACE@, @GLASS_A2@);
+    border-radius: 14px;
+    padding: 6px;
+    margin: 0;
+}
+menu menuitem { color: #@TEXT@; padding: 7px 22px 7px 12px; border-radius: 9px; font-weight: 500; }
+menu menuitem:hover { background-color: #@ACCENT@; color: #FFFFFF; }
+tooltip { background: #@SURFACE@; border: 1px solid #@BORDER@; border-radius: 6px; }
+tooltip label { color: #@TEXT@; }

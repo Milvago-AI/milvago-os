@@ -1,0 +1,11 @@
+# The compositor's socket appears when the desktop starts: good enough a sign
+# that this system image works. Any account's: the desktop's one account, or
+# with company accounts the sign-in screen's.
+[Unit]
+Description=MilvagoOS desktop is up
+
+[Path]
+PathExistsGlob=/run/user/*/wayland-0
+
+[Install]
+WantedBy=multi-user.target

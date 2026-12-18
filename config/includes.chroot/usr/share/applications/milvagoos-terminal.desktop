@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Comment=A shell in the developer box
+Exec=lxterminal -t Terminal -e milvagoos-box
+Icon=lxterminal
+Categories=System;TerminalEmulator;

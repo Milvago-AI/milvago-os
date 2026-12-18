@@ -1,0 +1,34 @@
+#!/bin/sh
+# Starts the desktop: Wayfire, a Wayland compositor, whose first program is the
+# session assistant (milvagoos-setup). No X server: a window cannot read what
+# is typed in another, as any X program can.
+# setsid: detached from the console it was started from. Without it the apps
+# are background jobs of that console, and the kernel freezes any of them that
+# touches the terminal (Claude Desktop does, when it starts a shell to read
+# the environment).
+
+# Stateless install: the language, keyboard and look kept with the password
+# (Settings; written by milvagoos-unlock "keep") come back at every start,
+# and the quick assistant's engine if it was kept too.
+# Only where this start has not chosen yet: a session that restarts keeps
+# what was picked since.
+kept=/run/live/medium/defaults
+if [ -d "$kept" ] && [ ! -e "$HOME/.config/milvagoos/lang" ]; then
+    mkdir -p "$HOME/.config/milvagoos"
+    cp "$kept/lang" "$kept/keyboard" "$kept/theme" "$HOME/.config/milvagoos/" || true
+    # Private from the start: an API key may be written to that file later.
+    [ ! -e "$kept/ai" ] || install -m 600 "$kept/ai" "$HOME/.config/milvagoos/ai" || true
+fi
+# The keyboard chosen at install; the menu bar's choice overrides it (ui.sh).
+. /etc/default/keyboard
+export XKB_DEFAULT_LAYOUT="$XKBLAYOUT" XKB_DEFAULT_VARIANT="${XKBVARIANT:-}"
+# The browser and the assistants pick Wayland when the session says so.
+export XDG_SESSION_TYPE=wayland ELECTRON_OZONE_PLATFORM_HINT=auto
+# Screen sharing (installs with that option): its service picks the way to
+# capture from this name.
+[ ! -e /etc/milvagoos/screenshare ] || export XDG_CURRENT_DESKTOP=wlroots
+
+# A desktop that died at the login screen leaves its login loop behind, which
+# would lock this session a second time, after the user has signed in.
+pkill -u "$(id -u)" -f '^/bin/sh /usr/local/bin/milvagoos-setup$' || true
+exec setsid -w milvagoos-compositor < /dev/null

@@ -1,0 +1,74 @@
+#!/bin/sh
+# The quick assistant's key keeper. One run per connection on
+# /run/milvagoos-ai.sock (milvagoos-ai.socket), as its own account
+# (milvagoos-ai): the provider's API key is kept here and every request that
+# needs it is made from here. The session hands a key over once and never gets
+# it back: a program of the session can have a request made, not read the key.
+#   first line   "set ENGINE"     the rest is a new key: checked against the
+#                                 provider (its list of models), kept if it
+#                                 works, and that list answered
+#                "models ENGINE"  the list of models, with the kept key
+#                "ask ENGINE"     the rest is the request's JSON body: the
+#                                 provider's answer
+#                "forget"         every kept key is thrown away
+#   ENGINE       claude, openai, gemini or mistral
+# Nothing is answered on any failure: the caller says the key is wrong.
+# Where the key is kept: personal install, on the encrypted data partition
+# (opened at login, milvagoos-unlock); otherwise in memory, gone at shutdown.
+# A company account's keys are thrown away when it signs out
+# (milvagoos-ai-forget).
+# ponytail: a program of the session can still have requests made on the
+# person's account (and bill), just not take the key away; one confirmation
+# per request would stop that.
+set -eu
+umask 077
+if [ -d /persist/milvagoos-ai ]; then dir=/persist/milvagoos-ai; else dir=/run/milvagoos-ai; fi
+# Each account's keys apart (company accounts: everyone who signs in on this
+# machine). The caller's account is the kernel's word about the connection
+# (SO_PEERCRED), not anything the caller says.
+uid=$(perl -MSocket -e 'my $c = getsockopt(STDIN, SOL_SOCKET, SO_PEERCRED) or exit 1; print((unpack "iII", $c)[1])') || exit 0
+case $uid in '' | *[!0-9]*) exit 0 ;; esac
+dir=$dir/$uid
+mkdir -p "$dir"
+
+IFS= read -r verb
+engine=${verb#* }
+case $engine in
+    claude) url=https://api.anthropic.com/v1 path=/messages ;;
+    openai) url=https://api.openai.com/v1 path=/chat/completions ;;
+    gemini) url=https://generativelanguage.googleapis.com/v1beta/openai path=/chat/completions ;;
+    mistral) url=https://api.mistral.ai/v1 path=/chat/completions ;;
+    *) [ "$verb" = forget ] || exit 0 ;;
+esac
+
+# call KEY PATH [BODY-FILE]: one request. The key reaches curl on its standard
+# input, never on a command line that other programs can read.
+call() {
+    case $engine in
+        claude) printf 'header = "x-api-key: %s"\nheader = "anthropic-version: 2026-10-21"\n' "$1" ;;
+        *) printf 'header = "Authorization: Bearer %s"\n' "$1" ;;
+    esac | curl -sS --max-time 120 -K - -H 'content-type: application/json' ${3:+-d "@$3"} "$url$2"
+}
+kept() { [ -s "$dir/$engine" ] && cat "$dir/$engine"; }
+
+case $verb in
+    "set "*)
+        key=$(head -c 512)
+        # The key goes into a request header: its own alphabet only.
+        case $key in '' | *[!A-Za-z0-9_.-]*) exit 0 ;; esac
+        models=$(call "$key" /models) || exit 0
+        printf '%s' "$models" | jq -e '.data | arrays' > /dev/null 2>&1 || exit 0
+        printf '%s\n' "$key" > "$dir/$engine.new"
+        mv "$dir/$engine.new" "$dir/$engine"
+        printf '%s\n' "$models"
+        ;;
+    "models "*) key=$(kept) || exit 0; call "$key" /models ;;
+    "ask "*)
+        key=$(kept) || exit 0
+        body=$(mktemp)
+        head -c 2000000 > "$body"
+        call "$key" "$path" "$body" || true
+        rm -f "$body"
+        ;;
+    forget) rm -f "$dir"/* ;;
+esac

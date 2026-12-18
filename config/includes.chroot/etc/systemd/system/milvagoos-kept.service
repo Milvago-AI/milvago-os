@@ -1,0 +1,14 @@
+# Stateless install: the printers, Wi-Fi networks and VPN profiles the user
+# chose to keep come back before the services that read them start
+# (/usr/local/sbin/milvagoos-kept).
+[Unit]
+Description=MilvagoOS kept settings
+ConditionPathIsDirectory=/run/live/medium/defaults/system
+Before=NetworkManager.service cups.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/milvagoos-kept
+
+[Install]
+WantedBy=multi-user.target

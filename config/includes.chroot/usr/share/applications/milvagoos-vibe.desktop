@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Vibe CLI
+Comment=Mistral Vibe in the developer box
+Exec=lxterminal -t "Vibe CLI" -e milvagoos-box vibe
+Icon=lxterminal
+Categories=Development;

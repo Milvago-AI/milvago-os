@@ -1,0 +1,12 @@
+[Unit]
+Description=MilvagoOS quick assistant key keeper
+
+[Socket]
+ListenStream=/run/milvagoos-ai.sock
+SocketUser=root
+SocketGroup=milvagoos
+SocketMode=0660
+Accept=yes
+
+[Install]
+WantedBy=sockets.target

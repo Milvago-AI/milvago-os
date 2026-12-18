@@ -1,0 +1,26 @@
+MilvagoOS
+Copyright 2026 Milvago AI, LLC
+
+This product is licensed under the Apache License, Version 2.0 (LICENSE),
+except for the parts listed below, which keep their own licenses.
+
+- glass/glass.patch modifies the blur plugin of Wayfire, under the MIT
+  License: see glass/LICENSE.
+- The Inter typeface (config/includes.chroot/usr/share/fonts/truetype/inter/)
+  is under the SIL Open Font License 1.1: see LICENSE-Inter-OFL.txt there.
+- identity/greeter.patch modifies gtkgreet (Debian's source package), under
+  the GNU General Public License, version 3: so are the patch and the
+  sign-in screen built from it (usr/libexec/milvagoos-greet in the image).
+  Its source: gtkgreet-milvagoos-source.tar.xz, published next to the medium.
+- Himmelblau (https://github.com/himmelblau-idm/himmelblau), built by
+  identity/himmelblau.sh and shipped in the image, is under the GNU General
+  Public License, version 3. Its source, with every Rust crate it is built
+  from: himmelblau-source.tar.xz, published next to the medium.
+- rtk (rtk-oss, https://github.com/rtk-ai/rtk), installed in the image from
+  the project's release, is under the Apache License, Version 2.0.
+- The MilvagoOS and Milvago names and logos are not licensed: see TRADEMARKS.md.
+
+The install medium (milvagoos.iso) aggregates Debian packages, each under its
+own license; their copyright files are in /usr/share/doc/*/copyright on the
+system, and their sources (with those they were built from, the kernel's
+included) are in milvagoos-source.iso, published next to the medium.

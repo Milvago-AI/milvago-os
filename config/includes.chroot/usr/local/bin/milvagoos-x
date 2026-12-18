@@ -1,0 +1,23 @@
+#!/bin/sh
+# milvagoos-x COMMAND...: runs an X11 program (the office suite, the remote
+# desktop client) with the X display the session keeps from everything else
+# (milvagoos-setup).
+# Started from the dock, such a program has nowhere to say why it did not
+# open: when it fails within its first 20 seconds, the end of what it printed
+# is shown on the screen.
+DISPLAY=$(cat "$XDG_RUNTIME_DIR/milvagoos-x" 2> /dev/null)
+export DISPLAY
+log=$XDG_RUNTIME_DIR/milvagoos-x.log
+start=$(date +%s)
+if [ -n "$DISPLAY" ]; then
+    "$@" > "$log" 2>&1 && exit 0
+else
+    echo "no X display: the compositor started no X server (Xwayland)" > "$log"
+fi
+[ $(($(date +%s) - start)) -lt 20 ] || exit 1
+. /usr/share/milvagoos/palette.sh
+. /usr/share/milvagoos/strings.sh
+. /usr/share/milvagoos/ui.sh
+tail -n 30 "$log" | ask --text-info --wrap --width=760 --height=420 --button=OK:0 \
+    --text="$(title "$L_X_FAILED")\n$(note "$1")\n"
+exit 1

@@ -1,0 +1,28 @@
+#!/bin/sh
+# The sign-in screen of an identity install (milvagoos-install --identity),
+# started by greetd on a console of its own, under its own account (_greetd),
+# which owns nothing and belongs to no group of the desktop.
+#   milvagoos-greeter          the compositor, whose one program is:
+#   milvagoos-greeter screen   the look, then the greeter itself
+# The person types a work address; what follows (password, code, PIN) is asked
+# by the sign-in service through /etc/pam.d/greetd. Once it is satisfied,
+# greetd starts milvagoos-session as that person.
+# The compositor runs here without its key bindings (milvagoos-theme): before
+# anyone has signed in, a key starts nothing and closes nothing.
+set -u
+if [ "${1:-}" != screen ]; then
+    # The keyboard chosen at install, as milvagoos-session does.
+    . /etc/default/keyboard
+    export XKB_DEFAULT_LAYOUT="$XKBLAYOUT" XKB_DEFAULT_VARIANT="${XKBVARIANT:-}"
+    export XDG_SESSION_TYPE=wayland MILVAGOOS_FIRST="milvagoos-greeter screen"
+    exec milvagoos-compositor
+fi
+# Wayfire's alone (milvagoos-compositor).
+unset MESA_LOADER_DRIVER_OVERRIDE LP_NUM_THREADS
+. /usr/share/milvagoos/strings.sh
+milvagoos-theme dialogs   # the wallpaper, and the lock screen's stylesheet, which this screen wears
+export MILVAGOOS_GREET_NAME="$L_ID_NAME" MILVAGOOS_GREET_LOGIN="$L_ID_LOGIN" \
+    MILVAGOOS_GREET_CANCEL="$L_CANCEL" MILVAGOOS_GREET_FAILED="$L_ID_FAILED" MILVAGOOS_GREET_NEXT="$L_NEXT"
+# A greeter that died comes back: the screen is never left empty. One that
+# ended well has handed over to greetd, which stops this compositor.
+until /usr/libexec/milvagoos-greet -s "$HOME/.config/milvagoos/lock.css" -c milvagoos-session; do sleep 1; done

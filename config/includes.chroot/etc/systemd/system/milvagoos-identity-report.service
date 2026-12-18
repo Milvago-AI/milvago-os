@@ -1,0 +1,14 @@
+# Company accounts: when the identity store or the sign-in service does not
+# start, nobody can sign in and nobody has a shell to read why. Their last
+# words go to the first console (Ctrl+Alt+F1; nothing else runs there).
+[Unit]
+Description=MilvagoOS: why the sign-in service did not start
+
+[Service]
+Type=oneshot
+# Once: the sign-in service tries several times and says the same each time.
+RemainAfterExit=yes
+ExecStart=/usr/bin/echo "MilvagoOS: the sign-in service did not start. Its last words:"
+ExecStart=/usr/bin/journalctl -b -o cat -n 6 -g "error|refus|tpm|lock" -u milvagoos-identity.service -u himmelblaud.service
+StandardOutput=tty
+TTYPath=/dev/tty1

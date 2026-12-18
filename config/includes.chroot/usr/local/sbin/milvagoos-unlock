@@ -1,0 +1,192 @@
+#!/bin/sh
+# Checks the session's password. Root, one run per connection on
+# /run/milvagoos-unlock.sock (milvagoos-unlock.socket): the only thing the
+# session's user can ask root for, and every request takes the password.
+#   first line   "open"      login and screen lock: check, and on a personal
+#                            install unlock and mount the user's files and
+#                            saved networks if they are not yet
+#                "test"      only check
+#                "key CRED"  check, then enrol the security key CRED
+#                "nokey"     check, then forget every security key
+#                "instead"   check, then let a key replace the password
+#                "both"      check, then ask for a key on top of the password
+#                "rollback"  a system action: root's password, not the
+#                            session's; then start the previous system image
+#                            next time (milvagoos-update rollback)
+#                "keep LANGUAGE KEYBOARD LOOK MORE"   stateless install:
+#                            check, then make these what every start begins
+#                            with (keep, below)
+#   the rest     the password, exact bytes, up to end of input
+# Answers OK or FAIL.
+# Personal install: the password is the key of the encrypted data partition.
+# Stateless install: there is no such partition; it is checked against the
+# account's hash in the system image.
+set -eu
+. /usr/share/milvagoos/system.sh
+
+IFS= read -r verb
+cred= kept=
+case $verb in
+    open | test | nokey | instead | both | rollback) ;;
+    "key "*) cred=${verb#key } verb=key ;;
+    "keep "*) kept=${verb#keep } verb=keep ;;
+    *) echo FAIL; exit 0 ;;
+esac
+
+check() { # the password on standard input
+    if ! dev=$(data_partition); then
+        # unix_chkpwd is PAM's own checker: password on standard input, ended
+        # by a NUL. The pause slows guessing down.
+        { cat; printf '\0'; } | /usr/sbin/unix_chkpwd "$(id -nu 1000)" nonull && return 0
+        sleep 2
+        return 1
+    fi
+    if [ "$verb" = open ] && [ ! -e /dev/mapper/milvagoos-data ]; then
+        cryptsetup open --key-file=- "$dev" milvagoos-data &&
+            mkdir -p /persist &&
+            mount -o nodev,nosuid /dev/mapper/milvagoos-data /persist &&
+            mount --bind /persist/home "$(getent passwd 1000 | cut -d: -f6)" &&
+            mount --bind /persist/nm /etc/NetworkManager/system-connections || return 1
+        # The quick assistant's keys (milvagoos-ai), encrypted with the rest.
+        # Its account's number may change with a new system image: owned again.
+        mkdir -p /persist/milvagoos-ai && chown -R milvagoos-ai:milvagoos-ai /persist/milvagoos-ai &&
+            chmod 700 /persist/milvagoos-ai || true
+        nmcli connection reload || true
+        return 0
+    fi
+    # The partition is already open (screen lock, restarted session, key
+    # change): the password is still required.
+    cryptsetup open --test-passphrase --key-file=- "$dev"
+}
+# A system action takes the administrator's password (root's, set at
+# install), whoever's session asks: company accounts have no other.
+if [ "$verb" = rollback ]; then
+    if { cat; printf '\0'; } | /usr/sbin/unix_chkpwd root nonull && /usr/local/sbin/milvagoos-update rollback; then
+        echo OK
+    else
+        sleep 2
+        echo FAIL
+    fi
+    exit 0
+fi
+check || { echo FAIL; exit 0; }
+
+# Security keys: one line in the PAM module's format,
+#   user:handle,publickey,type,options[:handle,publickey,type,options...]
+# Kept with the user's files on a personal install (so encrypted), on the
+# system partition otherwise. Beside it, the empty file "security-keys-instead"
+# says that a key may replace the password; without it a key is asked on top
+# of the password. The lock screen's rules read copies in /run, refreshed at
+# every successful check (/etc/pam.d/gtklock). Until the first one after a
+# start there is no copy: the password is what opens the machine, and on a
+# personal install nothing else could, since it is the key of the user's files.
+# ponytail: on a stateless install the list sits on a disk nobody encrypts,
+# like the rest of that system: who can rewrite the disk can add a key (and
+# could already replace the system). Same fix as the sealed image: a signed
+# boot chain.
+if [ -n "$dev" ]; then
+    store=/persist/security-keys
+else
+    store=/run/live/medium/security-keys
+fi
+save() { # save COMMAND...: change what is kept, where it is kept
+    [ -n "$dev" ] || mount -o remount,rw /run/live/medium
+    status=0
+    "$@" || status=$?
+    # Read-only again whatever happened: the system partition never stays writable.
+    [ -n "$dev" ] || mount -o remount,ro /run/live/medium
+    return "$status"
+}
+# keep LANGUAGE KEYBOARD LOOK MORE: what a stateless install starts with from
+# now on. Everything kept before goes first, so what is no longer asked for
+# is forgotten. Three words for the session, plus what MORE lists:
+#   a  the quick assistant's engine: two checked lines, never its API key
+#   p  the printers, except those reached with a name and password
+#   w  the Wi-Fi networks, with their passwords
+#   v  the VPN profiles, with their keys and certificates
+# p, w and v go to a folder only root reads (defaults/system) and come back at
+# boot (milvagoos-kept). On a disk nobody encrypts: who takes the disk reads
+# them, and the user is told so before choosing (keep_screen).
+# The session hands over no file: root copies the system's own files, and
+# what belongs to the user is read here, and written back there, as the user.
+# ponytail: a printer added in the last half minute may not be in CUPS's file
+# yet (it writes it late); keep again after that.
+keep() {
+    d=/run/live/medium/defaults user=$(id -nu 1000)
+    home=$(getent passwd 1000 | cut -d: -f6)
+    rm -rf "$d" || return 1
+    mkdir -p "$d" || return 1
+    { echo "$1" > "$d/lang" && echo "$2" > "$d/keyboard" && echo "$3" > "$d/theme" && echo "$4" > "$d/more"; } || return 1
+    case $4 in *a*)
+        # Only an engine that needs no key: an assistant's app, or the local model.
+        ai=$(runuser -u "$user" -- grep -Ex '(engine=(app|local)|model=[A-Za-z0-9._:/-]{1,120})' \
+            "$home/.config/milvagoos/ai" | head -n 2) || true
+        if printf '%s\n' "$ai" | grep -q '^engine='; then printf '%s\n' "$ai" > "$d/ai" || return 1; fi ;;
+    esac
+    case $4 in *[pwv]*) mkdir -m 700 "$d/system" || return 1 ;; esac
+    case $4 in *p*)
+        if [ -e /etc/cups/printers.conf ]; then
+            # A printer whose address carries a name and password is left out.
+            awk '/^<(Default)?Printer /{block = ""; inside = 1; secret = 0}
+                 inside {block = block $0 "\n"
+                         if ($0 ~ /^DeviceURI .*:\/\/[^\/]*@/) secret = 1
+                         if ($0 ~ /^<\/(Default)?Printer>/) {if (!secret) printf "%s", block; inside = 0}
+                         next}
+                 {print}' /etc/cups/printers.conf > "$d/system/printers.conf" || return 1
+            [ ! -d /etc/cups/ppd ] || cp -r /etc/cups/ppd "$d/system/ppd" || return 1
+        fi ;;
+    esac
+    case $4 in *[wv]*)
+        mkdir "$d/system/nm" || return 1
+        for f in /etc/NetworkManager/system-connections/*; do
+            [ -f "$f" ] || continue
+            case $(sed -n 's/^type=//p' "$f" | head -n 1) in
+                wifi) want=w ;;
+                vpn | wireguard) want=v ;;
+                *) continue ;;
+            esac
+            case $4 in *$want*) cp "$f" "$d/system/nm/" || return 1 ;; esac
+        done ;;
+    esac
+    case $4 in *v*)
+        # An imported OpenVPN profile leaves its certificates in the user's home.
+        if [ -d "$home/.cert" ]; then
+            runuser -u "$user" -- tar -C "$home" -cf - .cert > "$d/system/cert.tar" || return 1
+        fi ;;
+    esac
+}
+case $verb in
+    key)
+        # Exactly what the enrolment tool prints for one key, nothing else.
+        printf '%s\n' "$cred" | grep -Eqx '[A-Za-z0-9+/=*_-]+,[A-Za-z0-9+/=_-]+,(es256|rs256|eddsa),[+a-z]*' ||
+            { echo FAIL; exit 0; }
+        if [ -s "$store" ]; then
+            save sed -i "1s|\$|:$cred|" "$store"
+        else
+            save sh -c 'echo "$1" > "$2"' sh "$(id -nu 1000):$cred" "$store"
+        fi
+        ;;
+    nokey) save rm -f "$store" "$store-instead" ;;
+    instead) save touch "$store-instead" ;;
+    both) save rm -f "$store-instead" ;;
+    keep)
+        # Stateless install only: a personal one keeps the user's settings
+        # with their files. This is the one thing a session can leave behind
+        # on such a machine, so it is four words, each from a fixed set or a
+        # fixed shape, never a file of the session's (keep, above).
+        [ -z "$dev" ] || { echo FAIL; exit 0; }
+        printf '%s\n' "$kept" | grep -Eqx '(en|fr|es|pt) [a-z]{2,8}(:[A-Za-z0-9_-]{1,32})? (dark|light) (-|[apwv]{1,4})' || { echo FAIL; exit 0; }
+        # shellcheck disable=SC2086  # four words, checked just above
+        set -- $kept
+        save keep "$@" || { echo FAIL; exit 0; }
+        ;;
+esac
+# The stricter state is never left by accident: the list is replaced in one
+# step, and a failure here ends the check without "OK".
+if [ -s "$store" ]; then
+    install -m 644 "$store" /run/milvagoos-keys
+    if [ -e "$store-instead" ]; then : > /run/milvagoos-key-instead; else rm -f /run/milvagoos-key-instead; fi
+else
+    rm -f /run/milvagoos-keys /run/milvagoos-key-instead
+fi
+echo OK

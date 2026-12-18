@@ -1,0 +1,111 @@
+/* MilvagoOS assistant dialogs (template: milvagoos-theme fills in the @TOKENS@).
+   Milvago charter: one accent, one primary button per view, Inter. */
+#yad-dialog-window {
+    /* A pane of glass (palette.sh): more solid than the bars, a dialog lies
+       over an app's text. Rounded: the compositor's glass plugin draws the
+       edge (the bend, the line of light) from this shape. */
+    background-color: alpha(#@SURFACE@, @GLASS_A2@);
+    border-radius: 26px;
+    color: #@TEXT@;
+    font-family: Inter;
+}
+#yad-dialog-window label {
+    color: #@TEXT@;
+    font-family: Inter;
+    font-size: 14px;
+}
+
+/* Secondary buttons. */
+#yad-dialog-window button {
+    background-image: none;
+    background-color: alpha(#@SURFACE2@, 0.7);
+    border: 1px solid alpha(#@TEXT@, 0.18);
+    border-radius: 12px;
+    box-shadow: none;
+    text-shadow: none;
+    padding: 9px 22px;
+    margin: 0 4px;
+}
+#yad-dialog-window button:hover {
+    border-color: #@TEXT3@;
+}
+#yad-dialog-window button:focus {
+    outline: 2px solid #@FOCUS@;
+    outline-offset: 2px;
+}
+#yad-dialog-window button label {
+    font-weight: 600;
+}
+/* The last button of the button row is the view's single primary action. */
+#yad-dialog-window buttonbox button:last-child {
+    background-color: #@ACCENT@;
+    border-color: #@ACCENT@;
+}
+#yad-dialog-window buttonbox button:last-child:hover {
+    background-color: #@ACCENT_HOVER@;
+    border-color: #@ACCENT_HOVER@;
+}
+#yad-dialog-window buttonbox button:last-child label {
+    color: #FFFFFF;
+}
+
+/* Drop-down lists (language, keyboard) look like fields, not like actions. */
+#yad-dialog-window combobox button {
+    background-color: alpha(#@BG@, 0.55);
+    padding: 8px 12px;
+    margin: 4px 0;
+}
+#yad-dialog-window combobox button label {
+    font-weight: 400;
+}
+
+#yad-dialog-window entry {
+    background-image: none;
+    background-color: alpha(#@BG@, 0.55);
+    color: #@TEXT@;
+    caret-color: #@TEXT@;
+    border: 1px solid alpha(#@TEXT@, 0.18);
+    border-radius: 12px;
+    box-shadow: none;
+    padding: 9px 12px;
+    font-size: 14px;
+}
+#yad-dialog-window entry:focus {
+    border-color: #@FOCUS@;
+}
+
+#yad-dialog-window scrolledwindow {
+    background-color: alpha(#@BG@, 0.45);
+    border: 1px solid alpha(#@TEXT@, 0.14);
+    border-radius: 14px;
+}
+#yad-dialog-window treeview {
+    background-color: transparent;
+    color: #@TEXT@;
+    padding: 8px 12px;
+    font-size: 14px;
+}
+#yad-dialog-window treeview:selected {
+    background-color: #@ACCENT@;
+    color: #FFFFFF;
+}
+/* What a drop-down list opens: a small pane of glass too (edge drawn by the compositor).
+   The toolkit draws them as a menu or as a list, depending on its settings:
+   both are styled. */
+window.popup, window.popup > frame, window.popup scrolledwindow {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+}
+menu, window.popup > frame {
+    background-color: alpha(#@SURFACE@, @GLASS_A2@);
+    border: none;
+    border-radius: 14px;
+    box-shadow: none;
+    margin: 0;
+    padding: 6px;
+}
+menu menuitem { color: #@TEXT@; padding: 7px 12px; border-radius: 8px; }
+menu menuitem:hover { background-color: #@ACCENT@; color: #FFFFFF; }
+window.popup treeview.view { background-color: transparent; color: #@TEXT@; }
+window.popup treeview.view:hover, window.popup treeview.view:selected { background-color: #@ACCENT@; color: #FFFFFF; }

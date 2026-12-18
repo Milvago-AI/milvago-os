@@ -1,0 +1,71 @@
+#!/bin/sh
+# Company accounts (milvagoos-install --identity): opens the machine's
+# identity store before the sign-in service (himmelblaud) starts
+# (milvagoos-identity.service).
+# The system image is read-only and what runs writes to memory. Two things
+# must outlive a restart all the same: the machine's registration with the
+# company's directory, and the sign-in service's cache (who signed in here,
+# their PIN, what lets them sign in without a network). They live on the small
+# partition the install made for them, put where the service looks.
+# That partition is not encrypted. The registration's keys never leave the
+# TPM (or, where it cannot hold them, milvagoos-install --soft-keys, they sit
+# in the service's store, encrypted); the secret that unlocks them is sealed
+# below by the same TPM, and by nothing else: on another machine the
+# partition opens nothing.
+# ponytail: sealed to the chip, not to what the machine started (no PCR), as
+# Himmelblau does itself: whoever has the whole machine and starts another
+# system on it can use the registration, not the people's passwords. Sealing
+# to the Secure Boot state is the upgrade; a firmware update then asks for the
+# machine to be registered again.
+set -eu
+for dev in /dev/disk/by-partlabel/milvagoos-id /dev/tpmrm0; do
+    udevadm wait --timeout=90 "$dev" || { echo "error: $dev did not show up (no TPM, or not the disk this was installed on)" >&2; exit 1; }
+done
+store=/var/lib/milvagoos-id
+mkdir -p "$store"
+mountpoint -q "$store" || mount -o nosuid,nodev,noexec /dev/disk/by-partlabel/milvagoos-id "$store"
+for d in lib cache; do
+    # systemd's layout for a service with an account of its own: private, root only.
+    install -d -m 700 "/var/$d/private" "$store/$d"
+    mkdir -p "/var/$d/private/himmelblaud"
+    mountpoint -q "/var/$d/private/himmelblaud" || mount --bind "$store/$d" "/var/$d/private/himmelblaud"
+done
+# Himmelblau's own start-up step makes this secret with a key kept in /var,
+# which here is memory: lost at the first restart, and the registration with
+# it. Hence this one, sealed by the TPM alone (that step is turned off:
+# milvagoos-provision).
+secret=/var/lib/private/himmelblaud/hsm-pin-nopcr.enc
+# One raw TPM 2.0 command (hex) to the chip, as the owner of its lockout
+# (empty authorization: nobody took the TPM). Prints the response code.
+# perl is in every Debian; tpm2-tools would be one more package for two calls.
+tpm() {
+    perl -e 'open(my $t, "+<", "/dev/tpmrm0") or die "$!\n"; binmode $t;
+        (my $c = $ARGV[0]) =~ tr/ //d; syswrite($t, pack("H*", $c)) or die "$!\n"; sysread($t, my $r, 4096) or die "$!\n";
+        printf "%08x\n", unpack("x6 N", $r)' "$1"
+}
+if [ ! -s "$secret" ]; then
+    # First start after the install. A TPM counts failed authorizations, and a
+    # power cut while a protected key was in use counts as one: past its limit
+    # it refuses those keys for a while. Virtual TPMs (VMware, QEMU) ship with
+    # a limit of 3 and 1000 s to forget one: three hard power-offs and nobody
+    # signs in. Start from zero, then 32 tries and one forgotten every 10
+    # minutes, the setting Windows gives a TPM: still no way to guess a PIN.
+    #   TPM2_DictionaryAttackLockReset(TPM_RH_LOCKOUT), password session
+    #   TPM2_DictionaryAttackParameters(TPM_RH_LOCKOUT, 32, 600 s, 600 s)
+    # A TPM somebody owns refuses both (code 0000098e or 000009a2): it keeps
+    # its owner's setting, and the install goes on.
+    echo "TPM lockout reset: $(tpm '8002 0000001b 00000139 4000000a 00000009 40000009 0000 00 0000' 2>&1)"
+    echo "TPM lockout limits: $(tpm '8002 00000027 0000013a 4000000a 00000009 40000009 0000 00 0000 00000020 00000258 00000258' 2>&1)"
+    head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' |
+        systemd-creds encrypt --name=hsm-pin --with-key=tpm2 --tpm2-device=auto --tpm2-pcrs= - "$secret.new"
+    mv "$secret.new" "$secret"
+fi
+# A secret this TPM cannot open (a disk moved to another machine, a TPM that
+# was cleared) stops here, with systemd-creds' own words in the journal: the
+# sign-in service does not start on a registration it cannot use.
+# ponytail: the way out is a new install; a "register this machine again"
+# entry in the advanced console is the upgrade.
+systemd-creds decrypt --name=hsm-pin "$secret" - > /dev/null || {
+    echo "This machine's TPM does not open its registration: locked after power cuts or failed attempts (wait 10 minutes with the machine on, then restart), cleared, or not the TPM it was installed with (install again)." >&2
+    exit 1
+}

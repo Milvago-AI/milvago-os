@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Gemini
+Comment=Gemini, web app in its own Chrome window
+Exec=google-chrome-stable --app=https://gemini.google.com
+Icon=/usr/share/icons/hicolor/512x512/apps/milvagoos-gemini.png
+Categories=Network;
+# The name Chrome gives this app's window: the quick assistant pastes into it
+# (milvagoos-setup). ponytail: built from Chrome's rule, not read from a running
+# Chrome; if it is wrong nothing is pasted and the request stays copied.
+StartupWMClass=chrome-gemini.google.com__-Default

@@ -1,0 +1,17 @@
+# The installer itself, as root, on the screen that
+# milvagoos-installer.service holds under the medium's unprivileged account:
+# it waits for that compositor's socket (the newest, should one have been left
+# behind), then draws there. Started by that service; if the installer ever
+# stops, it starts again.
+# ponytail: if the compositor itself restarts, the installer loses its window
+# and starts over from the first screen.
+[Unit]
+Description=MilvagoOS installer: its screens
+ConditionKernelCommandLine=milvagoos.install
+After=milvagoos-installer.service
+
+[Service]
+Environment=HOME=/root
+ExecStart=/bin/sh -c 'd=/run/user/$$(id -u ai); until s=$$(ls -t $$d/wayland-[0-9] 2> /dev/null | head -n 1) && [ -n "$$s" ]; do sleep 0.2; done; XDG_RUNTIME_DIR=$$d WAYLAND_DISPLAY=$${s##*/} exec /usr/local/sbin/milvagoos-installer'
+Restart=always
+RestartSec=1

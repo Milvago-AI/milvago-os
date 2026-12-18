@@ -1,0 +1,7 @@
+#!/bin/sh
+# Sign-out of a company account (pam_exec, close_session, /etc/pam.d/greetd):
+# the quick assistant's keys of the account that leaves are thrown away
+# (milvagoos-ai keeps them in memory, one folder per account).
+uid=$(id -u -- "${PAM_USER:-}" 2> /dev/null) || exit 0
+case $uid in '' | *[!0-9]*) exit 0 ;; esac
+rm -rf "/run/milvagoos-ai/$uid"

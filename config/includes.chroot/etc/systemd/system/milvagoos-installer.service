@@ -1,0 +1,32 @@
+# The install medium's only job: the installer, on the first console. Two
+# services. This one is its screen: the compositor, which refuses to run as
+# root, under the medium's unprivileged account and with nothing of its own to
+# start. The other, milvagoos-installer-screens.service, is the installer
+# itself, as root (it erases a disk), drawing on this screen.
+# PAMName: the compositor gets the screen and the keyboard from the login
+# service, which hands them to a session, hence this one.
+[Unit]
+Description=MilvagoOS installer: its screen
+ConditionKernelCommandLine=milvagoos.install
+After=systemd-user-sessions.service NetworkManager.service
+Wants=milvagoos-installer-screens.service
+
+[Service]
+User=ai
+PAMName=login
+Environment=XDG_SESSION_TYPE=wayland MILVAGOOS_FIRST=true
+ExecStart=/usr/local/bin/milvagoos-compositor
+# What the compositor says goes to the journal, not over the screen it draws.
+StandardOutput=journal
+StandardError=journal
+StandardInput=tty-fail
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+UtmpIdentifier=tty1
+UtmpMode=user
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

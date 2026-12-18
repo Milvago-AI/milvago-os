@@ -1,0 +1,20 @@
+#!/bin/sh
+# Stateless install, at boot (milvagoos-kept.service, before the network and
+# the print service start): puts back what the user chose to keep from one
+# start to the next and that only root holds: printers, Wi-Fi networks, VPN
+# profiles (written by milvagoos-unlock "keep", after the password). The
+# session's own part (language, keyboard, look, quick assistant) is put back
+# by milvagoos-session.
+set -eu
+s=/run/live/medium/defaults/system
+for f in "$s"/nm/*; do
+    [ ! -f "$f" ] || install -m 600 "$f" /etc/NetworkManager/system-connections/
+done
+if [ -f "$s/printers.conf" ] && [ -d /etc/cups ]; then
+    install -m 600 -g lp "$s/printers.conf" /etc/cups/printers.conf
+    [ ! -d "$s/ppd" ] || cp -r "$s/ppd/." /etc/cups/ppd/
+fi
+# The VPN certificates: the user's own files, written back as the user.
+if [ -f "$s/cert.tar" ]; then
+    runuser -u "$(id -nu 1000)" -- tar -C "$(getent passwd 1000 | cut -d: -f6)" -xf - < "$s/cert.tar"
+fi

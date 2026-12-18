@@ -1,0 +1,224 @@
+English | [Français](README.fr.md)
+
+# Milvago OS, an immutable Debian desktop for browser-and-AI work
+
+**Immutable workstation operating system, focused on the browser, AI and security**, based on
+Debian 13 (trixie).
+A minimal Wayland desktop with a "liquid glass" look, where AI assistants (Claude, ChatGPT, Gemini, Mistral Vibe)
+are first-class citizens, and where everything that is not essential is absent or optional.
+Local accounts or Microsoft Entra ID work accounts.
+
+![MilvagoOS desktop](docs/desktop.png)
+
+## Principles
+
+- **Minimal attack surface**: no X server, no `sudo`, no SSH; no display manager, except greetd
+  for work accounts. Printing, Bluetooth, VPN and office software are not in the base: they are
+  install options. Every package in the base is justified in
+  [`config/package-lists/milvagoos.list.chroot`](config/package-lists/milvagoos.list.chroot).
+- **No browser and no assistant in the ISO**: the installer downloads them from their vendors,
+  from signed repositories whose keys are checked against fingerprints pinned at build time, except
+  Mistral's: Vibe has no repository (its package is checked against the SHA-512 of Mistral's update
+  feed) and the Vibe CLI comes from PyPI. The few
+  third-party components shipped (rtk, Himmelblau, the work-account login screen) are pinned by
+  SHA-256 hash or by commit, and built outside the image.
+- **Sealed system**: read-only system image verified by dm-verity, two A/B slots for atomic
+  updates with automatic rollback.
+- **Encrypted data**: in personal mode, the data partition is encrypted with the session password;
+  in stateless mode, nothing is kept between two boots, except the settings the user chooses to keep.
+- **Firewall closed for inbound traffic**: nothing can connect to the machine; optionally, all
+  outbound traffic is forced through an HTTP gateway.
+
+## Features
+
+| Area | What is provided |
+|---|---|
+| Desktop | Wayfire (Wayland), Apple-style menu bar (Milvago symbol menu), dock (in-house, [`dock/`](dock/), optional autohide), widgets (clock, calendar, system, security), light and dark themes |
+| Liquid glass | In-house Wayfire plugin: Debian's blur plus refraction and a highlight on the edges ([`glass/`](glass/)) |
+| Graphics | 3D card if there is one, otherwise CPU rendering (VM without 3D, card too recent, VMware without acceleration): the desktop still starts |
+| Assistants | Claude Desktop and Mistral Vibe (the vendors' apps), ChatGPT (with Codex) and Gemini (dedicated Chrome windows), chosen at install time |
+| Quick assistant | `Super+Space`: floating palette on the selection or the clipboard, engine of your choice (connected app, local Ollama or API key). The API key is held by a separate service (`milvagoos-ai`): session programs can have requests made, never read the key |
+| Try without installing | "Try MilvagoOS" boot entry: the desktop straight from the media, nothing installed, nothing kept |
+| Coding agents | rtk in every install: it shortens command output before the model reads it (Claude Code, Codex); log of every tool call during a task |
+| Login | Single login and lock screen, FIDO2/U2F security keys (YubiKey...) instead of or in addition to the password |
+| Work accounts | Sign in with a Microsoft Entra ID work address (Himmelblau), machine registration sealed by the TPM 2.0 chip |
+| Stateless | "Keep these settings": language, keyboard and appearance, plus, as chosen, the quick assistant engine (never its API key), printers, Wi-Fi networks and VPN profiles |
+| Privacy | Microphone / camera / screen sharing indicator in the menu bar |
+| Languages | English, French, Spanish, Portuguese; keyboards with variants (`fr:bepo`, `us:intl`...) and a test screen |
+
+![Symbol menu](docs/menu.png)
+
+### Install options
+
+Checkboxes in the graphical installer, or options of `milvagoos-install`. In the graphical
+installer, printing, Bluetooth, VPN and ONLYOFFICE are checked by default.
+
+| Option | Content |
+|---|---|
+| `--printing` | Printing and scanning (driverless network and USB devices) |
+| `--office` | ONLYOFFICE Desktop Editors |
+| `--remote` | Windows remote desktop and RemoteApp (FreeRDP), without clipboard or folder sharing |
+| `--vpn` | WireGuard, OpenVPN, openconnect (Fortinet, Cisco AnyConnect, GlobalProtect, Ivanti) |
+| `--screenshare` | Screen sharing in video conferences |
+| `--bluetooth` | Bluetooth devices (otherwise the driver is blocked) |
+| `--developer` | Terminal, git, compilers, VS Code, Ollama, Podman, Claude Code / Codex (and the Vibe CLI with Mistral), all inside an isolated box (`milvagoos-box`) that only sees `~/Dev` |
+| `--nvidia` | With `--developer`: NVIDIA driver for Ollama with CUDA (automatic if a card is detected) |
+| `--identity entra:DOMAIN` | Microsoft Entra ID work accounts: each person signs in with an address from the domain, no local account. Stateless, TPM 2.0 required, Internet at each person's first login. Not yet compatible with `--developer` |
+| `--soft-keys` | With `--identity`, for a TPM that cannot hold the sign-in keys (often a VM's): kept on disk, encrypted by a secret only that TPM opens |
+| `--name NAME` | Machine name on the network (default `milvagoos`) |
+| `--proxy http://HOST:PORT`, `--no-proxy LIST` | Site HTTP proxy, for install downloads and for the installed system (announced to programs, not enforced) |
+| `--network` | Reuses the network settings of the media (static address, DNS; Wi-Fi only in personal mode, where it is encrypted) |
+
+Reserved for advanced install (command line, "Advanced install" boot entry): custom partitions,
+`--ssh-key` (SSH server with key only) and `--gateway IP:PORT` (all traffic forced through a proxy,
+the firewall blocks the rest). Full help: `milvagoos-install --help`.
+
+![Installer](docs/installer.png)
+
+## Requirements
+
+| | Minimum | Note |
+|---|---|---|
+| **Disk** | **25 GB** | **40 GB with the NVIDIA driver** (developer mode). The installer refuses a smaller disk. It uses 16 GB for the system (28 GB with NVIDIA), the rest becomes the encrypted data partition: plan more to keep files, and much more for Ollama models. With work accounts, no data partition but a 256 MB partition for machine registration |
+| Processor | x86-64 (amd64) | No ARM |
+| Memory | 4 GB | Value tested in a VM; 8 GB recommended for the browser and assistants open together |
+| Boot | BIOS or UEFI | Secure Boot supported (signed Debian bootloader) |
+| Graphics card | None required | CPU rendering without 3D, slower |
+| TPM | 2.0, for work accounts | Not needed otherwise |
+| Network | Internet connection at install time | Chrome and the assistants are downloaded from their vendors; an HTTP proxy is accepted |
+| Media | 1 GB USB stick | The ISO is about 730 MB |
+
+## Build the ISO
+
+Prerequisites: Docker (Linux, or Docker Desktop on Windows), privileged containers allowed
+(live-build mounts filesystems and uses `chroot`), and Internet (Debian packages,
+Himmelblau sources and Rust tools, rtk release).
+
+```powershell
+.\build.ps1
+```
+
+On Linux, the equivalent:
+
+```bash
+mkdir -p out
+docker run --rm --privileged -v "$PWD:/src:ro" -v "$PWD/out:/out" -v milvagoos-work:/work debian:trixie bash /src/build.sh
+```
+
+Result: `out/milvagoos.iso` (hybrid ISO, USB stick or DVD, BIOS and UEFI with Secure Boot),
+`out/milvagoos-source.iso` (sources of the Debian packages in the image, kernel included, several GB, which makes the
+build longer), `out/gtkgreet-milvagoos-source.tar.xz` and `out/himmelblau-source.tar.xz` (sources of
+the two GPL programs built outside Debian) and `out/SHA256SUMS`.
+
+The Docker volume `milvagoos-work` keeps the package cache and what is compiled outside the image
+between two builds: the glass plugin, the dock, the work-account login screen and Himmelblau. The first build
+compiles Himmelblau (a Rust program): expect a quarter of an hour more; later builds reuse it
+as long as its recipe does not change.
+
+Language, keyboard, time zone, assistants, accounts and disk are chosen in the installer: nothing
+to configure before the build.
+
+## Test in a VM
+
+[`vm.ps1`](vm.ps1) drives a KVM virtual machine (QEMU in a `milvagoos-vm` container) that stays
+on between calls. Screenshots land in `out/`.
+
+```powershell
+.\vm.ps1 newdisk boot:iso wait:60 shot:installer
+```
+
+```powershell
+.\vm.ps1 click:720x560 wait:2 shot:next
+```
+
+```powershell
+.\vm.ps1 boot:disk wait:40 shot:installed
+```
+
+```powershell
+.\vm.ps1 -Remove
+```
+
+Available boot sources: `iso`, `uefi-iso`, `installer`, `advanced`, `disk`, `uefi`,
+`secure` (Secure Boot with the Microsoft keys). Before a boot, `tpm` adds a software TPM 2.0 chip
+(to test work accounts) and `card:DEVICE` replaces the graphics card.
+Full list of steps at the top of [`vm.sh`](vm.sh). KVM must be available to Docker (Linux,
+or WSL2 with nested virtualization).
+
+## Layout
+
+```
+build.ps1 / build.sh        ISO build in a debian:trixie container (live-build)
+vm.ps1 / vm.sh              QEMU/KVM test bench
+glass/                      liquid glass plugin: patch of Wayfire's blur plugin
+dock/                       the dock (C, GTK 3, gtk-layer-shell), built outside the image
+identity/                   work accounts: login screen (gtkgreet patch) and Himmelblau
+config/
+  package-lists/            base packages
+  hooks/normal/             image finishing (pinned keys, rtk, boot menu)
+  includes.chroot/          files copied as is into the image
+    usr/local/sbin/         installer, provisioning, A/B updates, unlock,
+                            kept settings, work identity
+    usr/local/bin/          session, compositor, login screen, settings, theme, widgets,
+                            developer box
+    usr/share/milvagoos/    theme, palette, translated strings, GRUB menu, brand
+    etc/                    nftables firewall, sysctl hardening, PAM, polkit, Chrome policies,
+                            managed Claude Code settings
+docs/                       README screenshots
+```
+
+## How it works, in brief
+
+1. **Media boot**: the menu starts the graphical installer after 5 s
+   (`milvagoos-installer`), the desktop to try without installing (`milvagoos-live`), or a root
+   console for the advanced install.
+2. **Install** (`milvagoos-install`): GPT disk (BIOS boot, EFI, 16 GiB system with two
+   image slots, then encrypted data, or identity partition with work accounts), then
+   `milvagoos-provision` installs Chrome and the chosen assistants from the vendors'
+   repositories.
+3. **Session, local account** (`milvagoos-session`): Wayfire starts from the console
+   (`milvagoos-compositor`), `milvagoos-setup` shows the login screen; the password goes
+   through the `milvagoos-unlock` service, the only root entry point reachable by the user, which
+   also opens the encrypted partition.
+4. **Session, work account**: greetd shows the login screen (`milvagoos-greeter`);
+   Himmelblau checks the address, password, code or PIN with Entra ID, then greetd
+   opens the session. Machine registration and the login cache are reopened at each
+   boot from their partition (`milvagoos-identity`).
+5. **Updates** (`milvagoos-update`, systemd timer): the updated image is built in
+   the inactive slot and tried at the next boot; if the session does not confirm, GRUB
+   goes back to the slot known to be healthy.
+
+## Status and known limits
+
+- Tested in a virtual machine only: Wi-Fi, security keys, printers and the NVIDIA card
+  remain to be validated on real hardware.
+- The fingerprint of the sealed image lives on the same disk until there is a boot chain
+  signed by a MilvagoOS key.
+- Work accounts: machine registration is sealed to the TPM chip, not to the boot state
+  (no PCR). Whoever has the whole machine and boots another system on it can use the
+  registration, not the passwords. Not yet compatible with developer mode.
+- The glass plugin is compiled for Debian's Wayfire version: rebuild the ISO when Debian
+  changes it. `off` in `/etc/milvagoos/glass` makes all surfaces opaque.
+- MilvagoOS's own files, rtk and Himmelblau only change with new install media
+  (no signed apt package yet).
+- Mistral Vibe: the package is checked against the SHA-512 of the same feed it comes from, which
+  catches a damaged download, not a tampered release; the Vibe CLI from PyPI is checked by TLS only.
+- Quick assistant: a session program cannot take the API key away, but it can have requests made
+  on the person's account (and billed).
+- Deliberately postponed decisions are marked in the code by `ponytail:` comments.
+
+## License
+
+The MilvagoOS code is under the [Apache 2.0 license](LICENSE), © 2026 Milvago AI, LLC.
+Exceptions and third-party components are in [NOTICE](NOTICE): the glass patch is under MIT
+([`glass/LICENSE`](glass/LICENSE)), the work-account login screen patch and Himmelblau
+under GPL-3.0, rtk under Apache 2.0, the Inter font under SIL OFL.
+
+The names **Milvago** and **MilvagoOS** and their logos are not covered by the license: the
+usage rules and the steps to follow for a derivative are in [TRADEMARKS.md](TRADEMARKS.md).
+
+The ISO bundles Debian packages that each keep their own license. The build also produces their
+sources, `milvagoos-source.iso`, and those of the two GPL programs built here rather than by
+Debian: `gtkgreet-milvagoos-source.tar.xz` (Debian's gtkgreet source package, the patch and its
+recipe) and `himmelblau-source.tar.xz` (the pinned release, every Rust crate it is built from, and
+its recipe). Publish all three with `milvagoos.iso` (GPL obligation).

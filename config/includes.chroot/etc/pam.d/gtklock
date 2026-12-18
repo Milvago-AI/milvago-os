@@ -1,0 +1,23 @@
+# Login and screen lock (gtklock, started by milvagoos-setup). One field: what
+# is typed there is all PAM gets, for every question a rule asks.
+# A security key is used as the person chose (milvagoos-setup, "Security key"):
+#   on top of the password   password, then a touch
+#   instead of the password  password alone, or the key's PIN and a touch
+#
+# 1. The typed text goes to the session's password check (milvagoos-unlock).
+#    On a personal install the account has no password hash: the text must
+#    open the encrypted data partition. Wrong: on to rule 5.
+auth [success=ok default=3]      pam_exec.so expose_authtok quiet /usr/local/bin/milvagoos-checkpass
+# 2. Right password, and no key is required on top of it: done.
+auth [success=done default=ignore] pam_exec.so quiet /usr/local/bin/milvagoos-keycue enough
+# 3. A key is required on top: the screen says to touch it...
+auth optional                    pam_exec.so quiet stdout /usr/local/bin/milvagoos-keycue touch
+# 4. ...and the touch decides. No PIN is asked here: the typed text was the
+#    password, and sending it to the key as a PIN would cost the key a try.
+auth [success=done default=die]  pam_u2f.so authfile=/run/milvagoos-keys pinverification=0 origin=pam://milvagoos appid=pam://milvagoos
+# 5. Wrong password. Stops here unless the key may replace the password, one is
+#    plugged in, and it is far from locking itself (milvagoos-keycue).
+auth requisite                   pam_exec.so quiet stdout /usr/local/bin/milvagoos-keycue instead
+# 6. The typed text as the key's PIN, and a touch. The PIN is what keeps a key
+#    left in the machine from opening it for anybody.
+auth required                    pam_u2f.so authfile=/run/milvagoos-keys pinverification=1 origin=pam://milvagoos appid=pam://milvagoos

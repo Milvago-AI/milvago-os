@@ -1,0 +1,10 @@
+[Unit]
+Description=Build the next MilvagoOS image if updates are pending
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/milvagoos-update
+Nice=10
+IOSchedulingClass=idle

@@ -1,0 +1,47 @@
+#!/bin/sh
+# Remote desktop (dock, when chosen at install): asks where to connect, then
+# hands over to FreeRDP. A .rdp file from the administrator (a full desktop or
+# one RemoteApp program) can stand in for the server name.
+# Nothing of this machine is shared with the remote session: no clipboard, no
+# folders, no printers. The data stays on the server.
+set -u
+. /usr/share/milvagoos/palette.sh
+. /usr/share/milvagoos/strings.sh
+. /usr/share/milvagoos/ui.sh
+
+sep=$(printf '\037')   # between form fields: a character nobody types
+last=$HOME/.config/milvagoos/remote
+server= user=
+[ ! -r "$last" ] || { read -r server; read -r user; } < "$last"
+
+while :; do
+    answer=$(ask --form --width=560 --separator="$sep" \
+        --text="$(title "$L_R_TITLE")\n$(note "$L_R_SUB")\n" \
+        --field="$L_R_SERVER" "$server" --field="$L_I_USER" "$user" \
+        --field="$L_I_PASS:H" "" --field="$L_R_FILE:FL" "" \
+        --button="$L_CANCEL":1 --button="$L_CONNECT":0) || exit 0
+    IFS=$sep read -r server user pass file _ <<EOF
+$answer
+EOF
+    case $file in *.rdp) ;; *) file= ;; esac   # the file chooser gives a folder when nothing was picked
+    # Each value becomes one whole argument below, so it cannot add an option;
+    # these checks only refuse what can never be right.
+    case $server$user in *[[:cntrl:]]*) continue ;; esac
+    if [ -z "$user" ] || { [ -z "$server" ] && [ -z "$file" ]; }; then continue; fi
+    printf '%s\n%s\n' "$server" "$user" > "$last"
+
+    # The arguments go through standard input, one per line: the password never
+    # shows in the process list.
+    # /cert:tofu: a certificate no authority vouches for is accepted the first
+    # time and must not change afterwards (as SSH does).
+    # ponytail: a stateless install forgets that first time at each start; give
+    # the servers certificates from an authority this system trusts.
+    out=$({
+        [ -z "$file" ] || printf '%s\n' "$file"
+        [ -z "$server" ] || printf '/v:%s\n' "$server"
+        printf '/u:%s\n/p:%s\n' "$user" "$pass"
+        printf '%s\n' /cert:tofu /dynamic-resolution -clipboard
+    } | milvagoos-x xfreerdp3 /args-from:stdin 2>&1) && exit 0
+    ask --width=560 --button="$L_RETRY":0 \
+        --text="$(title "$L_FAILED")\n\n$(printf %s "$out" | grep -F '[ERROR]' | sed -e 's/^.*\]: //' -e 's/&/\&amp;/g' -e 's/</\&lt;/g' | tail -n 3 | cut -c1-110)"
+done

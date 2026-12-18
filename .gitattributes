@@ -1,0 +1,4 @@
+# Everything runs on Linux: keep LF even on a Windows checkout.
+* text=auto eol=lf
+*.ttf binary
+*.png binary

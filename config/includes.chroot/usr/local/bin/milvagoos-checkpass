@@ -1,0 +1,5 @@
+#!/bin/sh
+# Login and screen lock check (see /etc/pam.d/gtklock): PAM hands over what was
+# typed on standard input, the unlock service says whether it is the session's
+# password, and at login opens the user's files with it.
+{ printf 'open\n'; tr -d '\0'; } | socat -t 60 - UNIX-CONNECT:/run/milvagoos-unlock.sock | grep -qx OK

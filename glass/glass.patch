@@ -1,0 +1,121 @@
+--- a/blur-base.cpp	2026-12-17 10:20:01.230255872 +0000
++++ b/blur-base.cpp	2026-12-17 10:20:01.468028770 +0000
+@@ -18,7 +18,7 @@
+ varying mediump vec2 uvpos[2];
+ 
+ uniform mat4 mvp;
+-uniform mat4 background_uv_matrix;
++uniform mediump mat4 background_uv_matrix;
+ 
+ void main() {
+ 
+@@ -36,9 +36,24 @@
+ @builtin@
+ uniform float sat;
+ uniform sampler2D bg_texture;
++uniform mediump mat4 background_uv_matrix;
++uniform vec2 px; // one pixel of the view, in its texture coordinates
+ 
+ varying mediump vec2 uvpos[2];
+ 
++// MilvagoOS glass: the blurred background is not only shown through the
++// view, its edge bends it like the rim of a lens, splits its colours a
++// little, and catches the light. The shape of the glass is whatever the view
++// draws (a bar, a rounded dock, a dialog), read from its own transparency, so
++// no program has to describe its shape to the compositor.
++const float RIM  = 14.0; // width of the bent edge, in pixels
++// How far the very edge pulls the background, in pixels. Keep it under the
++// blur radius (offset x degrade x iterations in the compositor's settings):
++// the plugin only prepares that much background around what it redraws.
++const float BEND = 18.0;
++// 30 degrees: twelve directions around the pixel.
++const mat2 TURN  = mat2(0.8660254, 0.5, -0.5, 0.8660254);
++
+ vec3 saturation(vec3 rgb, float adjustment)
+ {
+     // Algorithm from Chapter 16 of OpenGL Shading Language
+@@ -47,13 +62,71 @@
+     return mix(intensity, rgb, adjustment);
+ }
+ 
++// 1 inside the shape the view draws, 0 outside it. Soft shadows around a
++// shape are outside.
++float inside(vec2 uv)
++{
++    vec2 q = step(vec2(0.0), uv) * step(uv, vec2(1.0));
++    return q.x * q.y * smoothstep(0.12, 0.25, get_pixel(uv).a);
++}
++
++vec3 behind(vec2 uv)
++{
++    vec2 b = (background_uv_matrix * vec4(uv - 0.5, 0.0, 1.0)).xy + 0.5;
++    return saturation(texture2D(bg_texture, b).rgb, sat);
++}
++
+ void main()
+ {
+-    vec4 bp = texture2D(bg_texture, uvpos[1]);
+-    bp = vec4(saturation(bp.rgb, sat), bp.a);
+-    vec4 wp = get_pixel(uvpos[0]);
+-    vec4 c = clamp(4.0 * wp.a, 0.0, 1.0) * bp;
+-    gl_FragColor = wp + (1.0 - wp.a) * c;
++    vec2 uv = uvpos[0];
++    vec4 wp = get_pixel(uv);
++    if (wp.a > 0.998)
++    {
++        // Nothing shows through: text, pictures, the inside of an app.
++        gl_FragColor = wp;
++        return;
++    }
++
++    // n points away from the nearest edge, and is longer the nearer it is:
++    // 0 in the middle of the glass, about 1 on its edge. Four samples tell
++    // the middle from the rim, so the middle stays cheap.
++    vec2 r  = px * RIM;
++    float g = inside(uv);
++    vec2 n  = vec2(0.0);
++    if ((g > 0.0) && (inside(uv + vec2(r.x, 0.0)) + inside(uv - vec2(r.x, 0.0)) +
++        inside(uv + vec2(0.0, r.y)) + inside(uv - vec2(0.0, r.y)) < 4.0))
++    {
++        vec2 d = vec2(1.0, 0.0);
++        for (int i = 0; i < 12; i++)
++        {
++            vec2 o = d * r;
++            n += d * (inside(uv + o) + inside(uv + o * 0.66) + inside(uv + o * 0.33));
++            d  = TURN * d;
++        }
++
++        n /= 11.2; // what a straight edge gives on the edge itself
++    }
++
++    float e  = min(length(n), 1.0);
++    vec2 dir = (e > 0.001) ? normalize(n) : vec2(0.0);
++
++    // The rim shows what is further inside, squeezed, and red and blue do
++    // not bend quite alike.
++    vec2 pull = dir * e * e * BEND * px;
++    vec3 bg   = vec3(behind(uv + pull * 0.82).r, behind(uv + pull).g, behind(uv + pull * 1.18).b);
++
++    // Light comes from the top left: a thin bright line on the edges that
++    // face it, a weaker reflection and a little shade on the opposite ones,
++    // and a faint glow over the rim. That is what gives the pane a thickness.
++    float lit   = dot(dir, normalize(vec2(1.0, -1.0)));
++    float front = max(lit, 0.0);
++    float back  = max(-lit, 0.0);
++    float line  = smoothstep(0.86, 1.0, e);
++    float light = g * (line * (0.05 + 0.5 * front * front + 0.22 * back * back) + 0.03 * e * e);
++    bg *= 1.0 - 0.12 * e * back;
++
++    vec4 c = clamp(4.0 * wp.a, 0.0, 1.0) * vec4(bg, 1.0);
++    gl_FragColor = wp + (1.0 - wp.a) * c + vec4(vec3(light), 0.0);
+ })";
+ 
+ wf_blur_base::wf_blur_base(std::string name)
+@@ -274,6 +347,7 @@
+     /* XXX: core should give us the number of texture units used */
+     blend_program.uniform1i("bg_texture", 1);
+     blend_program.uniform1f("sat", saturation_opt);
++    blend_program.uniform2f("px", 1.0f / src_box.width, 1.0f / src_box.height);
+ 
+     blend_program.set_active_texture(src_tex);
+     GL_CALL(glActiveTexture(GL_TEXTURE0 + 1));

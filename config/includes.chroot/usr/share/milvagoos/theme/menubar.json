@@ -1,0 +1,41 @@
+{
+    "name": "menubar",
+    "layer": "top",
+    "position": "top",
+    "height": 30,
+    "spacing": 0,
+    "modules-left": ["custom/brand", "wlr/taskbar"],
+    "modules-right": ["custom/update", "custom/sensors", @VPN@"custom/battery", "clock"],
+    "custom/brand": {
+        "format": " ",
+        "tooltip": false,
+        "menu": "on-click",
+        "menu-file": "@CONF@/menu.xml",
+        "menu-actions": {
+            "about": "setsid -f milvagoos-setup about",
+            "settings": "setsid -f milvagoos-setup settings",
+            "ai": "setsid -f milvagoos-setup ai",
+            "theme": "setsid -f milvagoos-theme toggle",
+            "locale": "setsid -f milvagoos-setup locale",
+            "network": "setsid -f milvagoos-setup network",
+            @VPN_ACTION@"sound": "setsid -f milvagoos-setup sound",
+            "lock": "setsid -f milvagoos-setup lock",
+            "power": "setsid -f milvagoos-setup power"
+        }
+    },
+    "wlr/taskbar": { "format": "{icon} {title:.24}", "icon-size": 16, "icon-theme": "Adwaita", "on-click": "activate", "tooltip": false, "ignore-list": ["yad"] },
+    "custom/update": { "exec": "milvagoos-widget update", "interval": 60, "return-type": "json", "on-click": "setsid -f milvagoos-setup updates", "tooltip": false },
+    "custom/sensors": { "exec": "milvagoos-widget sensors", "interval": 2, "return-type": "json", "on-click": "setsid -f milvagoos-setup sound", "tooltip": false },
+    "custom/vpn": {
+        "exec": "if nmcli -t -f TYPE connection show --active | grep -qE '^(vpn|wireguard)$'; then echo 'VPN ●'; fi",
+        "interval": 5,
+        "on-click": "setsid -f milvagoos-setup vpn",
+        "tooltip": false
+    },
+    "custom/battery": {
+        "exec": "b=$(ls -d /sys/class/power_supply/BAT* 2>/dev/null | head -n 1); [ -z \"$b\" ] || echo \"Bat $(cat \"$b/capacity\")%\"",
+        "interval": 30,
+        "tooltip": false
+    },
+    "clock": { "format": "{:L%a %d %b  %H:%M}", "tooltip": false }
+}

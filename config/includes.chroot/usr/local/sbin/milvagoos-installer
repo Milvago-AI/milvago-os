@@ -1,0 +1,289 @@
+#!/bin/bash
+# MilvagoOS installer screens (milvagoos-installer-screens.service), as root,
+# on the screen of the install medium (milvagoos-installer.service). Collects the choices, then hands
+# them to milvagoos-install, which checks them again and does the work.
+#   1 language, keyboard   k keyboard variant and test   2 network, proxy
+#   3 assistants, time zone   o options   a whose accounts: a local one, or a company's
+#   4 personal or stateless, user name, password (local account)
+#   r the administrator's (root) password, both kinds of accounts
+#   e the company's domain, the machine's name (company accounts)
+#   5 disk   6 install   7 restart
+# What these screens do not offer (own partitions, SSH server) is the advanced
+# install: a boot entry of the medium, command line only.
+set -u
+export NO_AT_BRIDGE=1
+mkdir -p "$HOME/.config/milvagoos"
+. /usr/share/milvagoos/palette.sh
+. /usr/share/milvagoos/strings.sh
+. /usr/share/milvagoos/ui.sh
+. /usr/share/milvagoos/system.sh   # tpm_keeps_keys
+milvagoos-theme dialogs
+
+log=/run/milvagoos-install.log
+sep=$'\x1f'   # between form fields: a character nobody types in a password
+form() { ask --form --width=560 --separator="$sep" "$@"; }
+message() { ask --width=460 --button=OK:0 --text="$1"; }
+escape() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+
+claude=TRUE openai=TRUE gemini=TRUE mistral=TRUE printing=TRUE bluetooth=TRUE vpn=TRUE screenshare=FALSE office=TRUE remote=FALSE developer=FALSE
+timezone= mode=personal user= host=milvagoos password= root= disk= identity= domain= soft_keys=
+
+# 2: the network, as other installers ask it: which interface, an address from
+# the network (DHCP) or typed, name servers, search domains, and the site's
+# proxy if it has one. Applied to this medium at once (NetworkManager) and
+# proved by reaching Debian's servers, which the install needs anyway; the
+# install then carries it to the installed system (milvagoos-install --network,
+# --proxy). Returns 0 to go on, 1 to go back, 2 to show the screen again.
+# ponytail: IPv4 by hand only (IPv6 stays automatic), no VLAN, no bond, no
+# 802.1X, no proxy that asks for a password (it would sit in clear in the
+# system's settings): the advanced install's console has nmcli for those.
+net_dev= net_method=auto net_addr= net_gw= net_dns= net_search= proxy= noproxy=
+ipv4='((25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])'
+bad() { message "$(title "$L_N_BAD")\n\n$(note "$1")"; return 2; }
+network_screen() {
+    local devices methods answer dev method con out
+    devices=$(nmcli -t -f DEVICE,TYPE,STATE device | awk -F: -v cur="$net_dev" '
+        $2 == "ethernet" || $2 == "wifi" { printf "%s%s%s · %s · %s", (n++ ? "!" : ""), ($1 == cur ? "^" : ""), $1, $2, $3 }')
+    if [[ $net_method == manual ]]; then methods="$L_N_AUTO!^$L_N_MANUAL"; else methods="^$L_N_AUTO!$L_N_MANUAL"; fi
+    answer=$(ask --form --width=680 --separator="$sep" \
+        --text="$(kicker "$L_I_KICKER")\n\n$(title "$L_NETWORK")\n$(note "$L_N_SUB")\n" \
+        --field="$L_N_DEV:CB" "$devices" --field="$L_N_METHOD:CB" "$methods" \
+        --field="$L_N_ADDR" "$net_addr" --field="$L_N_GW" "$net_gw" \
+        --field="$L_N_DNS" "$net_dns" --field="$L_N_SEARCH" "$net_search" \
+        --field="$L_N_PROXY" "$proxy" --field="$L_N_NOPROXY" "$noproxy" \
+        --button="$L_BACK":1 --button="Wi-Fi":3 --button="$L_NEXT":0)
+    case $? in
+        0) ;;
+        3) wifi; return 2 ;;
+        *) return 1 ;;
+    esac
+    IFS=$sep read -r dev method net_addr net_gw net_dns net_search proxy noproxy _ <<< "$answer"
+    net_dev=${dev%% *} net_dns=${net_dns// /} net_search=${net_search// /} noproxy=${noproxy// /}
+    [[ -z $proxy || $proxy == http://* ]] || proxy=http://$proxy
+    if [[ $method == "$L_N_MANUAL" ]]; then net_method=manual; else net_method=auto; fi
+    # Checked here for the message; NetworkManager and milvagoos-install check again.
+    if [[ $net_method == manual ]]; then
+        [[ $net_addr =~ ^$ipv4/([1-9]|[12][0-9]|3[0-2])$ ]] || { bad "$L_N_ADDR"; return; }
+        [[ -z $net_gw || $net_gw =~ ^$ipv4$ ]] || { bad "$L_N_GW"; return; }
+        [[ -z $net_dns || $net_dns =~ ^$ipv4(,$ipv4)*$ ]] || { bad "$L_N_DNS"; return; }
+        [[ -z $net_search || $net_search =~ ^[a-z0-9.-]+(,[a-z0-9.-]+)*$ ]] || { bad "$L_N_SEARCH"; return; }
+    fi
+    [[ -z $proxy || $proxy =~ ^http://[A-Za-z0-9.-]+:[1-9][0-9]{0,4}$ ]] || { bad "$L_N_PROXY"; return; }
+    [[ -z $noproxy || $noproxy =~ ^[A-Za-z0-9.*_/-]+(,[A-Za-z0-9.*_/-]+)*$ ]] || { bad "$L_N_NOPROXY"; return; }
+
+    con=$(nmcli -g GENERAL.CONNECTION device show "$net_dev" 2> /dev/null)
+    [[ $con != -- ]] || con=
+    if [[ -z $con && $(nmcli -g GENERAL.TYPE device show "$net_dev" 2> /dev/null) == wifi ]]; then
+        wifi || return 2
+        con=$(nmcli -g GENERAL.CONNECTION device show "$net_dev" 2> /dev/null)
+    fi
+    [[ -n $con ]] || { message "$(title "$L_N_CABLE")"; return 2; }
+    # A connection left as the network gives it is not touched: nothing to carry.
+    if [[ $net_method == manual || $(nmcli -g ipv4.method connection show "$con") != auto ]]; then
+        if [[ $net_method == manual ]]; then
+            set -- ipv4.method manual ipv4.addresses "$net_addr" ipv4.gateway "$net_gw" ipv4.dns "$net_dns" ipv4.dns-search "$net_search"
+        else
+            set -- ipv4.method auto ipv4.addresses "" ipv4.gateway "" ipv4.dns "" ipv4.dns-search ""
+        fi
+        if ! out=$(nmcli connection modify "$con" "$@" 2>&1 && nmcli connection up "$con" 2>&1); then
+            message "$(title "$L_FAILED")\n\n$(tail -n 2 <<< "$out" | cut -c1-110 | escape)"
+            return 2
+        fi
+    fi
+    wait_online
+    if ! curl -fsS --max-time 15 ${proxy:+--proxy "$proxy"} -o /dev/null https://deb.debian.org/debian/dists/trixie/InRelease; then
+        message "$(title "$L_FAILED")\n\n$(note "$L_I_ONLINE")"
+        return 2
+    fi
+}
+step=1
+while :; do
+    case $step in
+    1)  # The labels are not translated on purpose: the reader has not chosen yet.
+        answer=$(form --text="$(title 'Hello · Bonjour · Hola · Olá')\n" \
+            --field="Language · Langue · Idioma:CB" "$(language_choices "$UI")" \
+            --field="Keyboard · Clavier · Teclado:CB" "$(keyboard_choices "$(current_keyboard)")" \
+            --button=OK:0) || continue
+        IFS=$sep read -r language keyboard _ <<< "$answer"
+        lang=$(language_code "$language")
+        keyboard=${keyboard%% *}
+        # The layout already in use keeps its variant (coming back to this screen).
+        current=$(current_keyboard)
+        [[ ${current%%:*} != "$keyboard" ]] || keyboard=$current
+        echo "$lang" > "$HOME/.config/milvagoos/lang"
+        set_keyboard "$keyboard"
+        . /usr/share/milvagoos/strings.sh
+        milvagoos-theme dialogs
+        step=k
+        ;;
+    k)  if keyboard_screen "$keyboard"; then step=2; else step=1; fi
+        keyboard=$(current_keyboard)
+        ;;
+    2)  network_screen
+        case $? in
+            0) step=3 ;;
+            1) step=k ;;
+        esac
+        ;;
+    3)  if [[ -z $timezone ]]; then
+            case $lang in
+                fr) timezone=Europe/Paris ;;
+                es) timezone=Europe/Madrid ;;
+                pt) timezone=America/Sao_Paulo ;;
+                *) timezone=UTC ;;
+            esac
+        fi
+        zones=$({ echo UTC; awk -F'\t' '!/^#/ { print $3 }' /usr/share/zoneinfo/zone1970.tab | sort; } |
+            awk -v current="$timezone" '{ printf "%s%s%s", (NR > 1 ? "!" : ""), ($0 == current ? "^" : ""), $0 }')
+        answer=$(form --text="$(kicker "$L_I_KICKER")\n\n$(title "$L_I_ASSISTANTS")\n$(note "$L_I_ASSISTANTS_SUB")\n" \
+            --field="Claude:CHK" "$claude" --field="ChatGPT:CHK" "$openai" --field="Gemini:CHK" "$gemini" --field="Mistral Vibe:CHK" "$mistral" \
+            --field="$L_I_TZ:CB" "$zones" \
+            --button="$L_BACK":1 --button="$L_NEXT":0) || { step=2; continue; }
+        IFS=$sep read -r claude openai gemini mistral timezone _ <<< "$answer"
+        ecosystems=()
+        [[ $claude == TRUE ]] && ecosystems+=(claude)
+        [[ $openai == TRUE ]] && ecosystems+=(openai)
+        [[ $gemini == TRUE ]] && ecosystems+=(gemini)
+        [[ $mistral == TRUE ]] && ecosystems+=(mistral)
+        if ((${#ecosystems[@]})); then step=o; else message "$(title "$L_I_NEED_ONE")"; fi
+        ;;
+    o)  answer=$(form --text="$(kicker "$L_I_KICKER")\n\n$(title "$L_I_OPTIONS")\n$(note "$L_I_OPTIONS_SUB")\n" \
+            --field="$L_I_PRINT:CHK" "$printing" --field="$L_I_BT:CHK" "$bluetooth" --field="$L_I_VPN:CHK" "$vpn" --field="$L_I_SHARE:CHK" "$screenshare" --field="$L_I_OFFICE:CHK" "$office" \
+            --field="$L_I_REMOTE:CHK" "$remote" --field="$L_I_DEV:CHK" "$developer" \
+            --button="$L_BACK":1 --button="$L_NEXT":0) || { step=3; continue; }
+        IFS=$sep read -r printing bluetooth vpn screenshare office remote developer _ <<< "$answer"
+        options=()
+        [[ $printing == TRUE ]] && options+=(--printing)
+        [[ $bluetooth == TRUE ]] && options+=(--bluetooth)
+        [[ $vpn == TRUE ]] && options+=(--vpn)
+        [[ $screenshare == TRUE ]] && options+=(--screenshare)
+        [[ $office == TRUE ]] && options+=(--office)
+        [[ $remote == TRUE ]] && options+=(--remote)
+        [[ $developer == TRUE ]] && options+=(--developer)
+        step=a
+        ;;
+    a)  # Whose accounts: the machine's own one, or a company's (Microsoft Entra
+        # ID, the one provider proved so far). Checked here for the message;
+        # milvagoos-install checks again.
+        if [[ -n $identity ]]; then kinds="$L_ID_LOCAL!^Microsoft Entra ID"; else kinds="^$L_ID_LOCAL!Microsoft Entra ID"; fi
+        answer=$(form --text="$(kicker "$L_I_KICKER")\n\n$(title "$L_ID_TITLE")\n$(note "$L_ID_SUB")\n$(note "$L_ID_SUB2")\n" \
+            --field="$L_ID_PROVIDER:CB" "$kinds" \
+            --button="$L_BACK":1 --button="$L_NEXT":0) || { step=o; continue; }
+        IFS=$sep read -r choice _ <<< "$answer"
+        identity=
+        if [[ $choice == "$L_ID_LOCAL" ]]; then step=4; continue; fi
+        if [[ $(cat /sys/class/tpm/tpm0/tpm_version_major 2> /dev/null) != 2 ]]; then message "$(title "$L_ID_NO_TPM")"; continue; fi
+        if [[ $developer == TRUE ]]; then message "$(title "$L_ID_NO_DEV")"; continue; fi
+        # A TPM that cannot hold the sign-in keys (a virtual machine's, often):
+        # kept on the disk instead, once the person has read what that means.
+        soft_keys=
+        if ! tpm_keeps_keys; then
+            ask --width=520 --button="$L_BACK":1 --button="$L_NEXT":0 \
+                --text="$(title "$L_ID_SOFT")\n\n$(note "$L_ID_SOFT_SUB")" || continue
+            soft_keys=1
+        fi
+        identity=entra:$domain   # the domain comes next
+        step=e
+        ;;
+    e)  # Company accounts: the company's domain and the machine's name. No
+        # account to make here.
+        answer=$(form --text="$(kicker "$L_I_KICKER")\n\n$(title "Microsoft Entra ID")\n$(note "$L_ID_HOST_SUB")\n" \
+            --field="$L_ID_DOMAIN" "$domain" --field="$L_I_HOST" "$host" \
+            --button="$L_BACK":1 --button="$L_NEXT":0) || { step=a; continue; }
+        IFS=$sep read -r domain host _ <<< "$answer"
+        domain=${domain,,} domain=${domain// /}
+        label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
+        if [[ ! $domain =~ ^$label(\.$label)+$ ]]; then message "$(title "$L_ID_DOMAIN_BAD")"; continue; fi
+        if [[ ! $host =~ ^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$ ]]; then message "$(title "$L_I_HOST_BAD")"; continue; fi
+        identity=entra:$domain
+        step=r
+        ;;
+    4)  if [[ $mode == stateless ]]; then modes="$L_I_PERSONAL!^$L_I_STATELESS"; else modes="^$L_I_PERSONAL!$L_I_STATELESS"; fi
+        answer=$(form --text="$(kicker "$L_I_KICKER")\n\n$(title "$L_I_MODE")\n$(note "$L_I_PASS_SUB")\n" \
+            --field="$L_I_MODE:CB" "$modes" --field="$L_I_USER" "$user" --field="$L_I_HOST" "$host" \
+            --field="$L_I_PASS:H" "" --field="$L_I_PASS2:H" "" \
+            --button="$L_BACK":1 --button="$L_NEXT":0) || { step=a; continue; }
+        IFS=$sep read -r choice user host password again _ <<< "$answer"
+        if [[ $choice == "$L_I_STATELESS" ]]; then mode=stateless; else mode=personal; fi
+        if [[ ! $user =~ ^[a-z][a-z0-9-]{0,30}$ ]]; then message "$(title "$L_I_USER_BAD")"; continue; fi
+        if [[ $user != ai ]] && { getent passwd "$user" || getent group "$user"; } > /dev/null; then
+            message "$(title "$L_I_USER_TAKEN")"
+            continue
+        fi
+        if [[ ! $host =~ ^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$ ]]; then message "$(title "$L_I_HOST_BAD")"; continue; fi
+        if ((${#password} < 8)); then message "$(title "$L_I_PASS_SHORT")"; continue; fi
+        if [[ $password != "$again" ]]; then message "$(title "$L_I_PASS_DIFF")"; continue; fi
+        step=r
+        ;;
+    r)  # The administrator: root's password approves the system's own actions
+        # from the desktop and opens the rescue console (Ctrl+Alt+F2).
+        if [[ -n $identity ]]; then before=e; else before=4; fi
+        answer=$(form --text="$(kicker "$L_I_KICKER")\n\n$(title "$L_I_ROOT")\n$(note "$L_I_ROOT_SUB")\n" \
+            --field="$L_I_PASS:H" "" --field="$L_I_PASS2:H" "" \
+            --button="$L_BACK":1 --button="$L_NEXT":0) || { step=$before; continue; }
+        IFS=$sep read -r root again _ <<< "$answer"
+        if ((${#root} < 8)); then message "$(title "$L_I_PASS_SHORT")"; continue; fi
+        if [[ $root != "$again" ]]; then message "$(title "$L_I_PASS_DIFF")"; continue; fi
+        step=5
+        ;;
+    5)  # Whole disks big enough, minus the one this installer started from.
+        before=r
+        medium=$(findmnt -no SOURCE /run/live/medium)
+        self=$(lsblk -dnpo PKNAME "$medium")
+        disks=$(lsblk -dnpbo NAME,SIZE,TYPE,MODEL | awk -v self="${self:-$medium}" '
+            $3 == "disk" && $2 >= 25e9 && $1 != self && $1 !~ /zram|loop/ {
+                model = ""; for (i = 4; i <= NF; i++) model = model " " $i
+                printf "%s%s · %d GB%s", (n++ ? "!" : ""), $1, $2 / 1e9, (model == "" ? "" : " ·" model)
+            }')
+        if [[ -z $disks ]]; then
+            message "$(title "$L_I_NO_DISK")"
+            step=$before
+            continue
+        fi
+        answer=$(form --text="$(kicker "$L_I_KICKER")\n\n$(title "$L_I_DISK_TITLE")\n<b>$L_I_ERASE</b>\n" \
+            --field="$L_I_DISK:CB" "$disks" --field="$L_I_CONFIRM:CHK" FALSE \
+            --button="$L_BACK":1 --button="$L_I_INSTALL":0) || { step=$before; continue; }
+        IFS=$sep read -r disk confirmed _ <<< "$answer"
+        disk=${disk%% *}
+        if [[ $confirmed == TRUE ]]; then step=6; else message "$(title "$L_I_TICK")"; fi
+        ;;
+    6)  network=(--network)   # what screen 2 set on this medium goes with the install
+        [[ -z $proxy ]] || network+=(--proxy "$proxy")
+        [[ -z $noproxy ]] || network+=(--no-proxy "$noproxy")
+        # Company accounts: no local account, hence no name and no password, and
+        # nothing kept between two starts.
+        kind=$mode who=$user
+        if [[ -n $identity ]]; then network+=(--identity "$identity" ${soft_keys:+--soft-keys}); kind=stateless who=-; fi
+        # One line each: the account's password (none with company accounts), root's.
+        { [[ -n $identity ]] || printf '%s\n' "$password"; printf '%s\n' "$root"; } |
+            milvagoos-install "${options[@]}" "${network[@]}" --name "$host" "$disk" "$lang" "$keyboard" "$timezone" "$kind" "$who" "${ecosystems[@]}" 2> "$log" |
+            while read -r percent what; do
+                case $what in
+                    disk) what=$L_I_P_DISK ;;
+                    system) what=$L_I_P_SYSTEM ;;
+                    apps) what=$L_I_P_APPS ;;
+                    image) what=$L_I_P_IMAGE ;;
+                    boot) what=$L_I_P_BOOT ;;
+                esac
+                printf '%s\n# %s\n' "$percent" "$what"
+            done |
+            ask --progress --auto-close --no-buttons --no-escape --width=560 \
+                --text="$(kicker "$L_I_KICKER")\n\n$(title "MilvagoOS")\n$(note "$L_I_WAIT")\n"
+        if [[ ${PIPESTATUS[1]} == 0 ]]; then
+            step=7
+        else
+            message "$(title "$L_I_FAIL")\n\n$(tail -n 8 "$log" | cut -c1-110 | escape)"
+            step=5
+        fi
+        ;;
+    7)  LOOK=welcome
+        ask --borders=72 --button="$L_RESTART":0 \
+            --text="<span size='26000' weight='bold'>$L_I_DONE</span>\n\n$(note "$L_I_DONE_SUB")$(
+                # The NVIDIA driver's key (milvagoos-install): what the next start asks.
+                ! code=$(cat /run/milvagoos/key-code 2> /dev/null) ||
+                    printf '\\n\\n%s\\n<span size="22000" weight="bold" font_family="monospace">%s</span>' "$(note "$L_I_KEY")" "$code")\n"
+        systemctl reboot
+        sleep 60
+        ;;
+    esac
+done

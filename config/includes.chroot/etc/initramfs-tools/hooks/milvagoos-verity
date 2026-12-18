@@ -1,0 +1,9 @@
+#!/bin/sh
+# initramfs hook. The sealed system image is opened by mount, which loads
+# libcryptsetup only when it meets dm-verity options: nothing else puts that
+# library in the initramfs.
+case ${1:-} in
+    prereqs) exit 0 ;;
+esac
+. /usr/share/initramfs-tools/hook-functions
+copy_exec /usr/lib/x86_64-linux-gnu/libcryptsetup.so.12

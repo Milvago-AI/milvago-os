@@ -1,0 +1,107 @@
+#!/bin/sh
+# Finishes the MilvagoOS base image. Runs inside the image chroot at build.
+# The image holds no assistant and no browser: the installer downloads the
+# chosen ones from their publishers (milvagoos-provision). What ships here is
+# only the publishers' repository keys, each checked against a pinned fingerprint.
+set -eu
+export DEBIAN_FRONTEND=noninteractive
+
+# gpg is a build-time tool only: marked "auto" so the cleanup below removes it.
+# curl stays (it is in the package list): the quick assistant reaches its
+# engine with it.
+apt-get install -y --no-install-recommends curl gpg
+apt-mark auto gpg
+
+keys=/usr/share/milvagoos/keys
+fingerprints() { gpg --show-keys --with-colons "$1" | awk -F: '$1 == "pub" { p = 1 } $1 == "fpr" && p { print $10; p = 0 }'; }
+pinned() { # pinned FILE FINGERPRINT WHO
+    fingerprints "$1" | grep -qx "$2" || { echo "$3 signing key does not match the pinned fingerprint" >&2; exit 1; }
+}
+# Claude Desktop: key and fingerprint from https://code.claude.com/docs/en/desktop-linux
+curl -fsSLo $keys/claude-desktop-archive-keyring.asc https://downloads.claude.ai/claude-desktop/key.asc
+pinned $keys/claude-desktop-archive-keyring.asc 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE "Claude Desktop"
+# Google Chrome: https://www.google.com/linuxrepositories/
+curl -fsSLo $keys/google-chrome.asc https://dl.google.com/linux/linux_signing_key.pub
+pinned $keys/google-chrome.asc EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796 "Google Chrome"
+# ChatGPT: OpenAI documents neither key nor fingerprint. This key is the one
+# its package installs for its own updates, copied from version 26.1212.42035
+# and kept in this repository: review it when OpenAI rotates it.
+pinned $keys/chatgpt-archive-keyring.asc 3BFA0E4AE8B8CC16A2D9BA684A3B4A566C4660E4 "ChatGPT"
+gpg --dearmor < $keys/chatgpt-archive-keyring.asc > $keys/chatgpt-archive-keyring.gpg
+# Claude Code: key and fingerprint from https://code.claude.com/docs/en/setup
+curl -fsSLo $keys/claude-code.asc https://downloads.claude.ai/keys/claude-code.asc
+pinned $keys/claude-code.asc 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE "Claude Code"
+# ONLYOFFICE documents its key by a short id only (CB2DE8E5), which anyone can
+# forge. Pinned here: the full fingerprint of the key its own site served on
+# 2026-12-16, which ends with that id.
+curl -fsSLo $keys/onlyoffice.asc https://download.onlyoffice.com/GPG-KEY-ONLYOFFICE
+pinned $keys/onlyoffice.asc E09CA29F6E178040EF22B4098320CA65CB2DE8E5 "ONLYOFFICE"
+# Visual Studio Code: Microsoft documents the key's address, not its
+# fingerprint. Pinned: the one served on 2026-12-16, Microsoft's long-standing
+# release key. Binary form, at the path the package itself uses.
+curl -fsSLo $keys/microsoft.asc https://packages.microsoft.com/keys/microsoft.asc
+pinned $keys/microsoft.asc BC528686B50D79E339D3721CEB3E94ADBE1229CF "Microsoft"
+gpg --dearmor < $keys/microsoft.asc > $keys/microsoft.gpg
+rm -rf /root/.gnupg
+apt-get autoremove --purge -y
+apt-get clean
+
+fc-cache -f
+
+# The four interface languages.
+printf '%s UTF-8\n' en_US.UTF-8 fr_FR.UTF-8 es_ES.UTF-8 pt_BR.UTF-8 > /etc/locale.gen
+locale-gen
+
+# The one user of the desktop: a placeholder here, named and given its password
+# at install (milvagoos-install). The group is what the system's own rules
+# refer to, whatever the account is called.
+groupadd --system milvagoos
+useradd --create-home --shell /bin/bash --groups video,milvagoos ai
+passwd --lock ai
+# The quick assistant's key keeper (milvagoos-ai): an account of its own, so
+# that no program of the desktop can read the API key.
+useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin milvagoos-ai
+
+# live-build always installs sudo; the user has no admin rights here, so drop
+# it along with the background jobs that make no sense on a read-only image.
+# dpkg, not apt: it refuses instead of silently removing whatever depends on them.
+SUDO_FORCE_REMOVE=yes dpkg --purge sudo cron
+# Same for what a base Debian brings and nothing here uses: text editors, a
+# second network stack (NetworkManager does it all), log rotation (logs live
+# in memory), and live-config, which would create a user with a well-known
+# password at each start (users, language, keyboard and time zone are set at
+# build and at install).
+dpkg --purge nano vim-tiny vim-common ifupdown dhcpcd-base logrotate whiptail \
+    dmidecode iputils-ping live-config-systemd live-config
+apt-get autoremove --purge -y
+systemctl mask apt-daily.timer apt-daily-upgrade.timer dpkg-db-backup.timer \
+    e2scrub_all.timer e2scrub_reap.service fstrim.timer grub-common.service
+
+chmod 755 /usr/local/bin/milvagoos-* /usr/local/sbin/milvagoos-* /usr/libexec/milvagoos-greet /etc/initramfs-tools/hooks/milvagoos-verity
+# rtk: the package build.sh fetched and checked. Claude Code is told what the
+# hook does to command output in rtk's own words (its RTK.md), as the system's
+# instructions; nothing else of that setup is kept. Its telemetry needs a
+# consent nobody is asked for here, and is refused outright besides
+# (RTK_TELEMETRY_DISABLED, /etc/profile.d/milvagoos-session.sh).
+dpkg -i /var/tmp/rtk.deb
+rm /var/tmp/rtk.deb
+HOME=/tmp/rtk-setup RTK_TELEMETRY_DISABLED=1 rtk init -g --agent claude --no-patch < /dev/null > /dev/null
+install -m 644 /tmp/rtk-setup/.claude/RTK.md /etc/claude-code/CLAUDE.md
+rm -rf /tmp/rtk-setup
+printf '%s' '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git status"}}' |
+    HOME=/tmp RTK_TELEMETRY_DISABLED=1 rtk hook claude | grep -q '"rtk git status"'
+rm -rf /tmp/.local /tmp/.config
+# The start-up image must hold what opens a sealed system image (that hook).
+update-initramfs -u
+lsinitramfs /initrd.img | grep -q libcryptsetup
+systemctl enable nftables.service milvagoos-installer.service milvagoos-advanced.service milvagoos-live.service \
+    milvagoos-unlock.socket milvagoos-ai.socket milvagoos-confirm.path milvagoos-update.timer milvagoos-kept.service
+
+# Record what could be an entry point, for review after each build.
+{
+    echo "== setuid/setgid binaries"
+    find / -xdev -type f -perm /6000 2>/dev/null | sort
+    echo "== enabled services"
+    systemctl list-unit-files --state=enabled --no-legend 2>/dev/null | awk '{print $1}' | sort
+    echo "== packages: $(dpkg-query -f '.\n' -W | wc -l)"
+} > /usr/share/milvagoos-surface.txt

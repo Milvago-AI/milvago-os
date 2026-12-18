@@ -1,0 +1,81 @@
+#!/bin/bash
+# Keeps an installed MilvagoOS up to date without ever touching the running system.
+#   milvagoos-update          if updates are pending (Debian, Chrome, the
+#                             assistants), build the updated image in the idle
+#                             slot and ask the boot loader to try it next start
+#   milvagoos-update force    build it even when nothing is pending
+#   milvagoos-update confirm  the desktop is up: the running slot becomes the
+#                             known-good one (see grub.cfg for the fallback)
+#   milvagoos-update rollback start the other slot's image next time (the one
+#                             before the last update), and pause the updates
+#                             for 7 days, or the same versions would be back
+#                             the next day. Asked by the session, with the
+#                             password (milvagoos-unlock).
+# Each update leaves what it changed, one "NAME BEFORE AFTER" a line ("-": not
+# there), in the new slot's "changes", and the same lines after the date and
+# the slot in updates.log, the history the session shows. Both on the system
+# partition: they outlive the images.
+# ponytail: MilvagoOS's own files only change with a new install medium; publish
+# them as a signed apt package and they will follow this same path.
+set -euo pipefail
+. /usr/share/milvagoos/system.sh
+
+medium=/run/live/medium
+env=$medium/boot/grub/grubenv
+booted=$(sed -n 's/.*\bmilvagoos\.slot=\([ab]\)\b.*/\1/p' /proc/cmdline)
+[[ -n $booted ]] || exit 0   # install medium: nothing to update
+get() { grub-editenv "$env" list | sed -n "s/^$1=//p"; }
+writable() { mount -o "remount,$1" "$medium"; }
+
+if [[ ${1:-} == confirm ]]; then
+    [[ $(get slot) == "$booted" && -z $(get next) ]] && exit 0
+    writable rw
+    grub-editenv "$env" set "slot=$booted"
+    grub-editenv "$env" unset next trying
+    writable ro
+    exit 0
+fi
+
+if [[ $booted == a ]]; then other=b; else other=a; fi
+log=$medium/updates.log
+
+if [[ ${1:-} == rollback ]]; then
+    # Not while an update waits to be tried: the other slot is that update.
+    [[ -z $(get next) && -s $medium/slot-$other/filesystem.squashfs ]] || exit 1
+    writable rw
+    grub-editenv "$env" set "next=$other"
+    date -d '+7 days' +%s > "$medium/paused"
+    echo "$(date '+%F %R') $other rollback - -" >> "$log"
+    writable ro
+    exit 0
+fi
+
+# Paused by a rollback: until the date it holds, unless forced.
+# ponytail: security updates wait too; a rollback that only holds back the
+# package that broke (apt-mark hold) is the upgrade.
+if [[ ${1:-} != force && -s $medium/paused ]] && (($(cat "$medium/paused") > $(date +%s))); then exit 0; fi
+
+# Cheap check first, in memory: is there anything to install?
+if [[ ${1:-} != force ]]; then
+    apt=(apt-get -o Dir::State::lists=/run/milvagoos-apt/lists -o Dir::Cache=/run/milvagoos-apt/cache)
+    mkdir -p /run/milvagoos-apt
+    "${apt[@]}" update
+    pending=$("${apt[@]}" -s dist-upgrade | grep -c '^Inst' || true)
+    rm -rf /run/milvagoos-apt
+    # Vibe has no apt repository: Mistral's feed says whether it moved.
+    ((pending > 0)) || /usr/local/sbin/milvagoos-provision vibe-pending || exit 0
+fi
+
+before=$(/usr/local/sbin/milvagoos-provision versions)
+writable rw
+trap 'tree_drop "$medium/work" || true; writable ro' EXIT
+tree_open "$medium/slot-$booted/filesystem.squashfs" "$medium/work"
+chroot "$medium/work" /usr/local/sbin/milvagoos-provision upgrade
+after=$(chroot "$medium/work" /usr/local/sbin/milvagoos-provision versions)
+tree_pack "$medium/work" "$medium/slot-$other"
+LC_ALL=C join -a 1 -a 2 -e - -o 0,1.2,2.2 <(echo "$before") <(echo "$after") | awk '$2 != $3' > "$medium/slot-$other/changes"
+sed "s/^/$(date '+%F %R') $other /" "$medium/slot-$other/changes" >> "$log"
+tail -n 20000 "$log" > "$log.new" && mv "$log.new" "$log"   # the history stays small
+rm -f "$medium/paused"
+grub-editenv "$env" unset trying
+grub-editenv "$env" set "next=$other"

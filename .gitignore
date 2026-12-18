@@ -1,0 +1,3 @@
+# Build output: ISO, checksums, VM screenshots, test scripts
+out/
+out-build.log

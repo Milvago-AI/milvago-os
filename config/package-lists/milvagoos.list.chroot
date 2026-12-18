@@ -1,0 +1,116 @@
+# MilvagoOS base package set. The image is built with --apt-recommends false:
+# every package here is needed, and nothing arrives that is not listed or
+# depended on. The browser and the assistants are not here: the installer
+# downloads the chosen ones from their publishers.
+# Deliberately absent: display manager, terminal emulator, sudo, SSH,
+# printing, Bluetooth tools.
+
+# Session plumbing
+libpam-systemd
+dbus-user-session
+polkitd
+systemd-timesyncd
+locales
+keyboard-configuration
+ca-certificates
+apparmor
+
+# Display: a Wayland compositor started from the console (no X server: a
+# window cannot read what is typed in another), a one-colour wallpaper, one
+# panel program for the menu bar and the dock, one dialog tool for the
+# assistant. Wayfire is the compositor that can blur what lies behind a
+# surface (the glass look). No X server in the base: the office and
+# remote-desktop options bring one (milvagoos-provision).
+wayfire
+swaybg
+waybar
+libgl1-mesa-dri
+yad
+librsvg2-common
+adwaita-icon-theme
+fonts-noto-core
+fonts-noto-color-emoji
+fonts-liberation
+
+# Login and screen lock (one screen), after 10 idle minutes too, then the
+# panel off
+gtklock
+swayidle
+wlopm
+
+# Security keys (FIDO2, U2F) at that screen, on top of the password or in its
+# place: the PAM module, the tool that registers a key, the one that tries it
+# before it is saved, and the one that reads how many PIN tries a key has left
+libpam-u2f
+pamu2fcfg
+pamtester
+fido2-tools
+
+# Laptop brightness keys, and one file manager for downloads and local files
+brightnessctl
+pcmanfm
+
+# Network, firewall, sound. The sound server covers video calls in the
+# browser: speakers, microphones, USB and Bluetooth headsets (the Bluetooth
+# service itself is an install option). Cameras need nothing here.
+# ponytail: no desktop portal, so a browser meeting cannot share the screen.
+# xdg-desktop-portal-wlr does it and pulls GStreamer with it (41 packages):
+# an install option if screen sharing is wanted.
+network-manager
+wpasupplicant
+nftables
+pipewire-audio
+
+# Claude Desktop. libglib2.0-bin satisfies its "move to trash" dependency:
+# without it apt picks the first alternative, a KDE tool that drags in 87
+# KDE/Qt packages. bubblewrap + socat are the sandbox Claude uses to confine
+# the commands it runs; socat also carries the unlock requests.
+libglib2.0-bin
+bubblewrap
+socat
+
+# Installer and updates: partitions, encryption, system images, boot loader
+# (BIOS, and Debian's signed UEFI loader for Secure Boot)
+fdisk
+dosfstools
+cryptsetup-bin
+squashfs-tools
+grub2-common
+grub-pc-bin
+grub-efi-amd64-signed
+shim-signed
+
+# The quick assistant (milvagoos-setup ai): the selection and the clipboard,
+# requests to the chosen engine, and JSON. jq also writes the missions' journal.
+wl-clipboard
+curl
+jq
+# Its bar, floating over the desktop (a layer surface, not a window), and the
+# paste into the assistant's window: a Ctrl V typed for the person once that
+# window has the keyboard.
+fuzzel
+wlrctl
+
+# Hardware support on real laptops
+firmware-linux-free
+firmware-iwlwifi
+firmware-realtek
+# Broadcom/Cypress (brcmfmac, brcmsmac) and MediaTek/Ralink Wi-Fi.
+# ponytail: not the old Broadcom BCM43xx that need the wl driver
+# (broadcom-sta-dkms): built on the machine, so a compiler in the base, and
+# unsigned, so refused under Secure Boot. Nor b43 (firmware-b43-installer
+# downloads from a third party at install).
+firmware-brcm80211
+firmware-mediatek
+firmware-sof-signed
+firmware-intel-graphics
+firmware-amd-graphics
+intel-microcode
+amd64-microcode
+
+# Cowork is off: it needs a hypervisor on the machine. To enable it, uncomment
+# these, add the user to the kvm group in 0500-system.hook.chroot, and load the
+# vhost_vsock module at boot.
+# qemu-system-x86
+# ovmf
+# virtiofsd

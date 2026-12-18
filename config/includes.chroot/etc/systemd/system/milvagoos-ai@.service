@@ -1,0 +1,27 @@
+# The quick assistant's key keeper (milvagoos-ai): its own account, which sees
+# its keys and the network, and nothing of the person's files.
+[Unit]
+Description=MilvagoOS quick assistant request
+
+[Service]
+ExecStart=/usr/local/sbin/milvagoos-ai
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+User=milvagoos-ai
+Group=milvagoos-ai
+# The proxy named at install, if any.
+EnvironmentFile=-/etc/environment
+ProtectSystem=strict
+ReadWritePaths=-/run/milvagoos-ai -/persist/milvagoos-ai
+ProtectHome=yes
+InaccessiblePaths=-/persist/home -/persist/nm -/run/live/medium
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+SystemCallArchitectures=native

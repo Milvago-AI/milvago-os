@@ -1,0 +1,145 @@
+/* MilvagoOS login and lock screen (template: milvagoos-theme fills in the
+   @TOKENS@). Same charter as the dialogs: one pane, one accent, one primary
+   button, Inter.
+   A locked screen shows nothing of the desktop, so the compositor has nothing
+   to blur or bend here: the screen draws the wallpaper itself, in its soft
+   version (what glass would make of it), and the pane and its lit edge on top. */
+window {
+    background-color: #@BG@;
+    background-image: url("@CONF@/wallpaper-soft.svg");
+    background-size: cover;
+    background-position: center;
+    color: #@TEXT@;
+    font-family: Inter;
+}
+#clock-label {
+    font-size: 88px;
+    font-weight: 300;
+    letter-spacing: -3px;
+    color: #@TEXT@;
+}
+#date-label {
+    font-size: 17px;
+    color: #@TEXT2@;
+    margin-bottom: 52px;
+}
+#card {
+    background-color: alpha(#@SURFACE@, @GLASS_A@);
+    border-radius: 30px;
+    /* Light from the top left: a bright line there, its reflection opposite,
+       and the pane's shadow on the wallpaper. */
+    box-shadow: inset 1px 1px 0 alpha(#FFFFFF, 0.42), inset -1px -1px 0 alpha(#FFFFFF, 0.16),
+                inset 0 0 24px alpha(#FFFFFF, 0.05), 0 28px 70px alpha(#000000, 0.32);
+    padding: 36px 44px 22px;
+}
+#user-label {
+    font-size: 20px;
+    font-weight: 700;
+    color: #@TEXT@;
+    margin: 14px 0 22px;
+}
+#input-field {
+    background-image: none;
+    background-color: alpha(#@BG@, 0.5);
+    color: #@TEXT@;
+    caret-color: #@TEXT@;
+    border: 1px solid alpha(#@TEXT@, 0.2);
+    border-radius: 12px;
+    box-shadow: none;
+    padding: 11px 14px;
+    font-size: 15px;
+}
+#input-field:focus {
+    border-color: #@FOCUS@;
+}
+#input-field image {
+    color: #@TEXT3@;
+}
+#unlock-button {
+    background-image: none;
+    background-color: #@ACCENT@;
+    border: 1px solid #@ACCENT@;
+    border-radius: 12px;
+    box-shadow: none;
+    text-shadow: none;
+    padding: 11px 22px;
+}
+#unlock-button:hover {
+    background-color: #@ACCENT_HOVER@;
+    border-color: #@ACCENT_HOVER@;
+}
+#unlock-button:focus {
+    outline: 2px solid #@FOCUS@;
+    outline-offset: 2px;
+}
+#unlock-button label {
+    color: #FFFFFF;
+    font-size: 15px;
+    font-weight: 600;
+}
+/* The sign-in screen of an identity install (milvagoos-greeter) wears this
+   stylesheet too, widget for widget; this is its one extra, "Cancel". */
+#cancel-button {
+    background-image: none;
+    background-color: alpha(#@TEXT@, 0.08);
+    border: 1px solid alpha(#@TEXT@, 0.2);
+    border-radius: 12px;
+    box-shadow: none;
+    text-shadow: none;
+    padding: 11px 22px;
+}
+#cancel-button label {
+    color: #@TEXT@;
+    font-size: 15px;
+    font-weight: 600;
+}
+#error-label {
+    color: #@TEXT@;
+    font-size: 14px;
+    font-weight: 600;
+}
+#input-label {
+    color: #@TEXT2@;
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: -6px;
+}
+/* The number to type in Authenticator (sign-in screen): read at a glance,
+   phone in hand. */
+#number-label {
+    font-size: 64px;
+    font-weight: 700;
+    letter-spacing: 6px;
+    color: #@TEXT@;
+    margin: 6px 0 2px;
+}
+#warning-label,
+#message-box label {
+    color: #@TEXT2@;
+    font-size: 14px;
+}
+/* What the checks have to say (touch your security key): a quiet band, not
+   the toolkit's coloured alert. */
+#message-box infobar,
+#message-box infobar > revealer > box {
+    background-image: none;
+    background-color: #@SURFACE2@;
+    border: none;
+    border-radius: 6px;
+    box-shadow: none;
+}
+#message-box infobar label {
+    color: #@TEXT@;
+    font-weight: 600;
+}
+#message-box infobar button {
+    background: none;
+    border: none;
+    box-shadow: none;
+    color: #@TEXT3@;
+}
+scrolledwindow,
+viewport {
+    background: none;
+    border: none;
+}

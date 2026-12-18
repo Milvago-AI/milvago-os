@@ -1,0 +1,41 @@
+#!/bin/sh
+# Login and screen lock, security keys (see /etc/pam.d/gtklock, which runs this
+# as the session's user). What it prints is shown on the lock screen.
+#   enough    true when the password alone opens the session: no key is
+#             enrolled, or the key replaces the password and is not asked on
+#             top of it
+#   touch     says to touch the key
+#   instead   true when the key may be tried in place of the password; says to
+#             touch it
+# /run/milvagoos-keys and /run/milvagoos-key-instead are written by root at
+# every successful password check (milvagoos-unlock): before the first one
+# after a start, neither exists and only the password opens the machine.
+keys=/run/milvagoos-keys
+say() {
+    # PAM runs this with an almost empty environment: the user comes from
+    # PAM_USER, the language from the system's setting unless one was chosen
+    # on screen (strings.sh).
+    HOME=$(getent passwd "$PAM_USER" | cut -d: -f6)
+    [ -n "${LANG:-}" ] || . /etc/default/locale 2> /dev/null
+    . /usr/share/milvagoos/strings.sh
+    eval "echo \"\$$1\""
+}
+case ${1:-} in
+    enough) [ ! -s "$keys" ] || [ -e /run/milvagoos-key-instead ] ;;
+    touch) say L_KEY_TOUCH ;;
+    instead)
+        [ -s "$keys" ] && [ -e /run/milvagoos-key-instead ] || exit 1
+        # The typed text is about to be sent to the key as its PIN, and it may
+        # be a mistyped password. A key locks itself for good after 8 wrong
+        # PINs in a row (a reset erases what it holds): below 4 tries left it
+        # is no longer asked. A right PIN anywhere gives the 8 back.
+        # ponytail: the first key found, when several are plugged in.
+        device=$(fido2-token -L 2> /dev/null | head -n 1 | cut -d: -f1)
+        [ -n "$device" ] || exit 1
+        left=$(fido2-token -I "$device" 2> /dev/null | sed -n 's/^pin retries: *//p')
+        case $left in '' | *[!0-9]*) exit 1 ;; esac
+        [ "$left" -gt 3 ] || { say L_KEY_LOW; exit 1; }
+        say L_KEY_TOUCH
+        ;;
+    *) exit 1 ;;
+esac

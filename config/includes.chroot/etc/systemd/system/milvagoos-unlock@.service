@@ -1,0 +1,8 @@
+[Unit]
+Description=MilvagoOS data partition unlock
+
+[Service]
+ExecStart=/usr/local/sbin/milvagoos-unlock
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal

@@ -1,0 +1,4 @@
+# Enrolment of a security key (milvagoos-setup): the new key is tried once
+# before it is saved, with its PIN if it was registered with one. The key being
+# tried is in the user's own file (%h: their home directory).
+auth required pam_u2f.so authfile=%h/.config/milvagoos/key-pending expand origin=pam://milvagoos appid=pam://milvagoos

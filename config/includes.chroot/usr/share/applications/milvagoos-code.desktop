@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Visual Studio Code
+Comment=The editor, in the developer box
+# The program itself, not its "code" starter: that one hands over and leaves,
+# and the box closes when its first program ends.
+Exec=milvagoos-box --gui /usr/share/code/code --ozone-platform=wayland
+Icon=vscode
+Categories=Development;TextEditor;

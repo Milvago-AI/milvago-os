@@ -1,0 +1,18 @@
+#!/bin/sh
+# Install medium, boot entry "Try MilvagoOS": the desktop straight from the
+# medium, logged in with no password, nothing installed and nothing kept
+# (milvagoos-live.service, before the first console logs in).
+# What an install writes (milvagoos-provision) is written here, in memory:
+# no assistant and no browser, which an install downloads from their
+# publishers; the file manager in the dock.
+# Removed from every installed system (milvagoos-provision).
+set -eu
+mkdir -p /etc/milvagoos
+echo stateless > /etc/milvagoos/mode
+echo MilvagoOS > /etc/milvagoos/names
+echo true > /etc/milvagoos/start   # no assistant to open after the login
+echo /usr/share/applications/pcmanfm.desktop > /etc/milvagoos/dock
+# The session asks no password and never locks: the account has none.
+: > /run/milvagoos-live
+install -d -o ai -g ai /home/ai/.config /home/ai/.config/milvagoos
+install -o ai -g ai -m 644 /dev/null /home/ai/.config/milvagoos/welcomed

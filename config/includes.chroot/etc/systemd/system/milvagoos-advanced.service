@@ -1,0 +1,21 @@
+# Install medium, boot entry "advanced install": a root console instead of the
+# installer screens, for what they do not offer (own partitions, SSH server).
+# Removed from every installed system (milvagoos-provision).
+[Unit]
+Description=MilvagoOS advanced install console
+ConditionKernelCommandLine=milvagoos.advanced
+After=systemd-user-sessions.service NetworkManager.service
+
+[Service]
+Environment=HOME=/root TERM=linux
+WorkingDirectory=/root
+ExecStart=/bin/bash -c 'milvagoos-install --help; exec bash'
+StandardInput=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

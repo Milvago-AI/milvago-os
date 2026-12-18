@@ -1,0 +1,9 @@
+// The person at the screen (the desktop's one account, group "milvagoos")
+// manages this machine's networks: Wi-Fi choice, saved passwords. Nothing else
+// is granted.
+polkit.addRule(function (action, subject) {
+    if (subject.isInGroup("milvagoos") && subject.local && subject.active &&
+        action.id.indexOf("org.freedesktop.NetworkManager.") == 0) {
+        return polkit.Result.YES;
+    }
+});

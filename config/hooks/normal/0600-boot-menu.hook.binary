@@ -1,0 +1,74 @@
+#!/bin/sh
+# The install medium's boot menus: the installer, started after 5 seconds, the
+# desktop tried from the medium (milvagoos-live: logged in by itself, nothing
+# installed) and the advanced install, a root console (live-build's default
+# menus offer a live session and wait for ever). Runs in the ISO's file tree, before the checksums.
+set -eu
+append=$(sed -n 's/^[[:space:]]*append //p' isolinux/live.cfg | head -n 1)
+advanced=$(echo "$append" | sed 's/milvagoos\.install/milvagoos.advanced/')
+live=$(echo "$append" | sed 's/milvagoos\.install/milvagoos.live/')
+[ -n "$append" ] && [ "$advanced" != "$append" ] && [ "$live" != "$append" ]
+
+sed -i 's/^timeout 0$/timeout 50/' isolinux/isolinux.cfg
+grep -qx 'timeout 50' isolinux/isolinux.cfg
+cat > isolinux/live.cfg <<EOF
+label install
+	menu label ^Install MilvagoOS
+	menu default
+	linux /live/vmlinuz
+	initrd /live/initrd.img
+	append $append
+label live
+	menu label ^Try MilvagoOS (nothing installed)
+	linux /live/vmlinuz
+	initrd /live/initrd.img
+	append $live
+label advanced
+	menu label ^Advanced install (command line)
+	linux /live/vmlinuz
+	initrd /live/initrd.img
+	append $advanced
+EOF
+
+# The menus' picture and title: live-build's are Debian's. Ours: the Milvago
+# symbol on the brand's dark background, nothing else (the entries carry the
+# name). One drawing, in the two sizes the two boot loaders take. Drawn here,
+# in the build container (rsvg-convert, build.sh), never in the image.
+drawing=$(mktemp -d)
+cp ../chroot/usr/share/milvagoos/brand/milvago-symbol-mono-white.svg "$drawing/symbol.svg"
+cat > "$drawing/splash.svg" <<'EOF'
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="800" height="600" viewBox="0 0 800 600">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="32%" r="62%">
+      <stop offset="0" stop-color="#1b2a66"/>
+      <stop offset="1" stop-color="#101622"/>
+    </radialGradient>
+  </defs>
+  <rect width="800" height="600" fill="url(#glow)"/>
+  <image xlink:href="symbol.svg" x="352" y="140" width="96" height="96"/>
+</svg>
+EOF
+rsvg-convert -w 800 -h 600 "$drawing/splash.svg" -o boot/grub/splash.png
+rsvg-convert -w 640 -h 480 "$drawing/splash.svg" -o isolinux/splash.png
+rm -rf "$drawing"
+# BIOS menu: our name as its title, our blue for the selected line, and no
+# "Utilities" submenu (a hardware probe nobody installing needs).
+printf 'menu hshift 0\nmenu width 82\nmenu title MilvagoOS\ninclude stdmenu.cfg\ninclude live.cfg\n' > isolinux/menu.cfg
+sed -i 's/#76a1d0ff/#ff2b50ff/' isolinux/stdmenu.cfg   # the menu's colours are alpha first
+
+cat > boot/grub/grub.cfg <<EOF
+source /boot/grub/config.cfg
+set timeout=5
+menuentry "Install MilvagoOS" {
+	linux /live/vmlinuz $append
+	initrd /live/initrd.img
+}
+menuentry "Try MilvagoOS (nothing installed)" {
+	linux /live/vmlinuz $live
+	initrd /live/initrd.img
+}
+menuentry "Advanced install (command line)" {
+	linux /live/vmlinuz $advanced
+	initrd /live/initrd.img
+}
+EOF

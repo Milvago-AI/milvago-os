@@ -1,0 +1,45 @@
+#!/bin/sh
+# Starts Wayfire, the desktop's compositor: for the session (milvagoos-session)
+# and for the installer's screen (milvagoos-installer.service).
+#
+# Wayfire draws with the graphics card, and with the processor where there is
+# none: slower, but a desktop all the same. One case needs a push: a card that
+# has a 3D driver which cannot start, as VMware's with "Accelerate 3D
+# graphics" turned off. Mesa then keeps to that driver and Wayfire dies at
+# once ("Could not initialize EGL"), over and over. So a Wayfire that fails in
+# its first seconds is started once more, with Mesa told to draw that card's
+# screen with the processor.
+# How: Mesa has that fallback built in ("falling back to kms_swrast"), but
+# only for the two cards it knows to need it, vgem and virtio. So the card is
+# named "vgem" to it: no such 3D driver exists, and Mesa takes its own software
+# path. Naming kms_swrast outright starts too, then crashes at the first frame
+# (tried: Mesa 25.0, wlroots 0.17).
+# That order is for Wayfire alone: the session's programs find their own way
+# to draw, and milvagoos-setup, which starts them all, drops it.
+#
+# Drawing with the processor, on any card (the case above, a virtual machine
+# without 3D, a card too new for its driver): Mesa's software renderer draws
+# in tiles of 64 pixels on several threads, and Wayfire hands the picture to
+# the screen without waiting for them. A virtual card (VMware, virtio, Hyper-V)
+# copies the picture at that moment, so tiles were missing until something
+# redrew them: a square around the pointer, lists and focus rings in pieces.
+# LP_NUM_THREADS=0 makes that renderer draw in Wayfire's own thread, so the
+# picture is whole when it leaves. It changes nothing with a real 3D driver.
+# Wayfire's alone too (milvagoos-setup drops it).
+export WLR_RENDERER_ALLOW_SOFTWARE=1 LP_NUM_THREADS=0
+milvagoos-theme compositor || exit
+ini=$XDG_RUNTIME_DIR/milvagoos-wayfire.ini
+# Once found out, not tried again while this login lasts (lock, restart of
+# the desktop).
+failed=$XDG_RUNTIME_DIR/milvagoos-no-3d
+if [ ! -e "$failed" ]; then
+    start=$(date +%s)
+    wayfire -c "$ini"
+    status=$?
+    # A desktop that ran and then stopped, or was stopped, is not this case.
+    if [ "$status" -eq 0 ] || [ $(($(date +%s) - start)) -ge 10 ]; then exit "$status"; fi
+    echo "milvagoos-compositor: the graphics driver did not start, drawing with the processor" >&2
+    : > "$failed"
+fi
+# The pointer too: such a card's own pointer often stays invisible.
+MESA_LOADER_DRIVER_OVERRIDE=vgem WLR_NO_HARDWARE_CURSORS=1 exec wayfire -c "$ini"
