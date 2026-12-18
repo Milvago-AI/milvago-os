@@ -106,8 +106,12 @@ Chosen in the installer ("Accounts of this machine", then the company domain) or
 
 | | |
 |---|---|
-| ![Welcome screen and dock](docs/welcome.png) | ![Work-account sign-in](docs/work-signin.png) |
-| First session: welcome, widgets, dock | Sign-in with a work address (Entra ID) |
+| ![Lock and sign-in screen](docs/login.png) | ![Welcome screen and dock](docs/welcome.png) |
+| Sign-in | First session: welcome, widgets, dock |
+| ![Minimized windows in the dock](docs/dock-minimized.png) | ![Quick assistant](docs/quick-assistant.png) |
+| Minimized windows wait right of the separator | Quick assistant (Super+Space) |
+| ![Light mode](docs/light.png) | ![Work-account sign-in](docs/work-signin.png) |
+| Light mode | Sign-in with a work address (Entra ID) |
 | ![Installer: accounts](docs/accounts.png) | ![Installer: Entra ID domain](docs/entra.png) |
 | Installer: local account or company accounts | Installer: company domain and machine name |
 

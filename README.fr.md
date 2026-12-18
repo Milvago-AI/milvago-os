@@ -112,8 +112,12 @@ sont une option.
 
 | | |
 |---|---|
-| ![Écran d'accueil et dock](docs/welcome.png) | ![Connexion avec un compte d'entreprise](docs/work-signin.png) |
-| Première session : accueil, widgets, dock | Connexion avec une adresse professionnelle (Entra ID) |
+| ![Écran de connexion](docs/login.png) | ![Écran d'accueil et dock](docs/welcome.png) |
+| Connexion | Première session : accueil, widgets, dock |
+| ![Fenêtres réduites dans le dock](docs/dock-minimized.png) | ![Assistant rapide](docs/quick-assistant.png) |
+| Les fenêtres réduites attendent à droite du séparateur | Assistant rapide (Super+Espace) |
+| ![Thème clair](docs/light.png) | ![Connexion avec un compte d'entreprise](docs/work-signin.png) |
+| Thème clair | Connexion avec une adresse professionnelle (Entra ID) |
 | ![Installateur : comptes](docs/accounts.png) | ![Installateur : domaine Entra ID](docs/entra.png) |
 | Installateur : compte local ou comptes d'entreprise | Installateur : domaine de l'entreprise et nom de la machine |
 
