@@ -39,13 +39,14 @@ Comptes locaux ou comptes d'entreprise Microsoft Entra ID.
 | Assistants | Claude Desktop, ChatGPT (avec Codex) et Mistral Vibe (applications des éditeurs), Gemini (fenêtre Chrome dédiée), au choix à l'installation |
 | Assistant rapide | `Super+Espace` : palette flottante sur la sélection ou le presse-papiers, moteur au choix (application connectée, Ollama local ou clé API). La clé API est gardée par un service à part (`milvagoos-ai`) : les programmes de la session peuvent faire faire des requêtes, jamais lire la clé |
 | Essai sans installer | Entrée de démarrage « Try MilvagoOS » : le bureau directement depuis le support, rien d'installé, rien de gardé |
-| Agents de code | rtk dans chaque installation : il raccourcit la sortie des commandes avant que le modèle la lise (Claude Code, Codex) ; journal de chaque appel d'outil pendant une mission |
+| Agents de code | rtk dans chaque installation : il raccourcit la sortie des commandes avant que le modèle la lise (Claude Code, Codex) |
 | Mises à jour | Chaque jour, dans l'emplacement inactif ; « Mise à jour prête » dans la barre de menu, historique de ce qui a changé, retour à l'image précédente (mot de passe administrateur), qui suspend les mises à jour 7 jours |
 | Administrateur | Mot de passe root choisi à l'installation : il valide les actions système (retour arrière) et ouvre une console texte de secours sur `Ctrl+Alt+F2` ; pas de `sudo` |
 | Connexion | Écran unique connexion + verrouillage, clés de sécurité FIDO2/U2F (YubiKey…) à la place ou en plus du mot de passe |
 | Comptes d'entreprise | Connexion avec une adresse professionnelle Microsoft Entra ID (Himmelblau), enregistrement de la machine scellé par la puce TPM 2.0 |
 | Poste sans mémoire | « Garder ces réglages » : langue, clavier et apparence, plus au choix le moteur de l'assistant rapide (jamais sa clé API), les imprimantes, les réseaux Wi-Fi et les profils VPN |
 | Confidentialité | Témoin micro / caméra / partage d'écran dans la barre de menu |
+| Clés USB et disques | Clés USB, cartes mémoire, CD et DVD apparaissent dans le gestionnaire de fichiers et s'ouvrent d'un clic, en lecture et écriture ; le disque de la machine reste caché. Pas de gravure |
 | Langues | Anglais, français, espagnol, portugais ; claviers avec variante (`fr:bepo`, `us:intl`…) et écran de test |
 
 ![Menu du symbole](docs/menu.png)
@@ -63,7 +64,7 @@ graphique, impression, Bluetooth, VPN et ONLYOFFICE sont cochés par défaut.
 | `--vpn` | WireGuard, OpenVPN, openconnect (Fortinet, Cisco AnyConnect, GlobalProtect, Ivanti) |
 | `--screenshare` | Partage d'écran en visioconférence |
 | `--bluetooth` | Périphériques Bluetooth (sinon le pilote est bloqué) |
-| `--developer` | Terminal, git, compilateurs, VS Code, Ollama, Podman, Claude Code / Codex (et Vibe CLI avec Mistral), le tout dans une boîte isolée (`milvagoos-box`) qui ne voit que `~/Dev` |
+| `--developer` | Terminal, git, compilateurs, VS Code, Ollama, Podman, Claude Code / Codex (et Vibe CLI avec Mistral) en commandes du Terminal (le dock reçoit Terminal et VS Code), le tout dans une boîte isolée (`milvagoos-box`) qui ne voit que `~/Dev` |
 | `--nvidia` | Avec `--developer` : pilote NVIDIA pour Ollama en CUDA (automatique si une carte est détectée) |
 | `--identity entra:DOMAINE` | Comptes d'entreprise Microsoft Entra ID : chacun se connecte avec une adresse du domaine, aucun compte local. Poste sans mémoire, TPM 2.0 obligatoire, Internet à la première connexion de chaque personne. Pas encore compatible avec `--developer`. Voir [Comptes d'entreprise](#comptes-dentreprise-microsoft-entra-id) |
 | `--soft-keys` | Avec `--identity`, pour une puce TPM qui ne peut pas garder les clés de connexion (souvent celle d'une VM) : gardées sur le disque, chiffrées par un secret que seule cette puce ouvre |
@@ -235,6 +236,9 @@ docs/                       captures d'écran du README
    revient à l'emplacement connu comme sain.
 
 ## État et limites connues
+
+**MilvagoOS est en bêta.** Ce n'est pas un produit de conformité : il ne certifie rien et ne
+remplace pas les décisions d'une organisation sur les outils d'IA qu'elle autorise.
 
 - Testé en machine virtuelle uniquement : Wi-Fi, clés de sécurité, imprimantes et carte NVIDIA
   restent à valider sur du vrai matériel.

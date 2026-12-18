@@ -39,13 +39,14 @@ Local accounts or Microsoft Entra ID work accounts.
 | Assistants | Claude Desktop, ChatGPT (with Codex) and Mistral Vibe (the vendors' apps), Gemini (its own Chrome window), chosen at install time |
 | Quick assistant | `Super+Space`: floating palette on the selection or the clipboard, engine of your choice (connected app, local Ollama or API key). The API key is held by a separate service (`milvagoos-ai`): session programs can have requests made, never read the key |
 | Try without installing | "Try MilvagoOS" boot entry: the desktop straight from the media, nothing installed, nothing kept |
-| Coding agents | rtk in every install: it shortens command output before the model reads it (Claude Code, Codex); log of every tool call during a task |
+| Coding agents | rtk in every install: it shortens command output before the model reads it (Claude Code, Codex) |
 | Updates | Daily, into the inactive slot; "Update ready" in the menu bar, history of what changed, rollback to the previous image (administrator password), which pauses updates for 7 days |
 | Administrator | Root password chosen at install: approves system actions (rollback) and opens a rescue text console on `Ctrl+Alt+F2`; there is no `sudo` |
 | Login | Single login and lock screen, FIDO2/U2F security keys (YubiKey...) instead of or in addition to the password |
 | Work accounts | Sign in with a Microsoft Entra ID work address (Himmelblau), machine registration sealed by the TPM 2.0 chip |
 | Stateless | "Keep these settings": language, keyboard and appearance, plus, as chosen, the quick assistant engine (never its API key), printers, Wi-Fi networks and VPN profiles |
 | Privacy | Microphone / camera / screen sharing indicator in the menu bar |
+| USB sticks and discs | USB sticks, memory cards, CDs and DVDs show in the file manager and open with a click, read and write; the machine's own disk stays hidden. No disc burning |
 | Languages | English, French, Spanish, Portuguese; keyboards with variants (`fr:bepo`, `us:intl`...) and a test screen |
 
 ![Symbol menu](docs/menu.png)
@@ -63,7 +64,7 @@ installer, printing, Bluetooth, VPN and ONLYOFFICE are checked by default.
 | `--vpn` | WireGuard, OpenVPN, openconnect (Fortinet, Cisco AnyConnect, GlobalProtect, Ivanti) |
 | `--screenshare` | Screen sharing in video conferences |
 | `--bluetooth` | Bluetooth devices (otherwise the driver is blocked) |
-| `--developer` | Terminal, git, compilers, VS Code, Ollama, Podman, Claude Code / Codex (and the Vibe CLI with Mistral), all inside an isolated box (`milvagoos-box`) that only sees `~/Dev` |
+| `--developer` | Terminal, git, compilers, VS Code, Ollama, Podman, Claude Code / Codex (and the Vibe CLI with Mistral) as Terminal commands (the dock gets Terminal and VS Code), all inside an isolated box (`milvagoos-box`) that only sees `~/Dev` |
 | `--nvidia` | With `--developer`: NVIDIA driver for Ollama with CUDA (automatic if a card is detected) |
 | `--identity entra:DOMAIN` | Microsoft Entra ID work accounts: each person signs in with an address from the domain, no local account. Stateless, TPM 2.0 required, Internet at each person's first login. Not yet compatible with `--developer`. See [Work accounts](#work-accounts-microsoft-entra-id) |
 | `--soft-keys` | With `--identity`, for a TPM that cannot hold the sign-in keys (often a VM's): kept on disk, encrypted by a secret only that TPM opens |
@@ -229,6 +230,9 @@ docs/                       README screenshots
    goes back to the slot known to be healthy.
 
 ## Status and known limits
+
+**MilvagoOS is in beta.** It is not a compliance product: it does not certify anything, and it
+does not replace an organization's own decisions about which AI tools to allow.
 
 - Tested in a virtual machine only: Wi-Fi, security keys, printers and the NVIDIA card
   remain to be validated on real hardware.

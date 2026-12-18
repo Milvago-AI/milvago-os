@@ -71,8 +71,9 @@ SUDO_FORCE_REMOVE=yes dpkg --purge sudo cron
 # in memory), and live-config, which would create a user with a well-known
 # password at each start (users, language, keyboard and time zone are set at
 # build and at install).
+# dmidecode stays: udisks (USB sticks, discs) needs it through libparted.
 dpkg --purge nano vim-tiny vim-common ifupdown dhcpcd-base logrotate whiptail \
-    dmidecode iputils-ping live-config-systemd live-config
+    iputils-ping live-config-systemd live-config
 apt-get autoremove --purge -y
 systemctl mask apt-daily.timer apt-daily-upgrade.timer dpkg-db-backup.timer \
     e2scrub_all.timer e2scrub_reap.service fstrim.timer grub-common.service

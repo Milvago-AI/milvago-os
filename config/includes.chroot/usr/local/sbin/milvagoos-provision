@@ -538,35 +538,13 @@ fi
 if opt remote; then echo "$apps/milvagoos-remote.desktop" >> /etc/milvagoos/dock; else rm -f $apps/milvagoos-remote.desktop; fi
 if opt developer; then
     echo "$apps/milvagoos-terminal.desktop" >> /etc/milvagoos/dock
-    echo "$apps/milvagoos-missions.desktop" >> /etc/milvagoos/dock   # agents, one box per mission
-    if has claude; then
-        # Claude Code wears the icon of Claude Desktop, whatever its package calls it.
-        icon=$(sed -n 's/^Icon=//p' "$(launcher claude-desktop)")
-        sed -i "s|^Icon=.*|Icon=$icon|" $apps/milvagoos-claude-code.desktop
-        echo "$apps/milvagoos-claude-code.desktop" >> /etc/milvagoos/dock
-    else
-        rm -f $apps/milvagoos-claude-code.desktop
-    fi
-    # Codex likewise, with ChatGPT's icon. Its place inside the ChatGPT
-    # package is not documented: if it moves, the launcher goes, not the install.
-    if has openai && [ -x /usr/local/bin/codex ]; then
-        icon=$(sed -n 's/^Icon=//p' "$(launcher chatgpt)")
-        sed -i "s|^Icon=.*|Icon=$icon|" $apps/milvagoos-codex.desktop
-        echo "$apps/milvagoos-codex.desktop" >> /etc/milvagoos/dock
-    else
-        rm -f $apps/milvagoos-codex.desktop /usr/local/bin/codex
-    fi
-    # The Vibe CLI likewise, with Vibe's icon.
-    if [ -x /usr/local/bin/vibe ]; then
-        icon=$(sed -n 's/^Icon=//p' "$(launcher vibe)")
-        sed -i "s|^Icon=.*|Icon=$icon|" $apps/milvagoos-vibe.desktop
-        echo "$apps/milvagoos-vibe.desktop" >> /etc/milvagoos/dock
-    else
-        rm -f $apps/milvagoos-vibe.desktop
-    fi
+    # Claude Code, Codex and the Vibe CLI have no launcher: they are commands
+    # of the Terminal. Codex's place inside the ChatGPT package is not
+    # documented: if it moves, its command goes, not the install.
+    [ -x /usr/local/bin/codex ] || rm -f /usr/local/bin/codex
     echo "$apps/milvagoos-code.desktop" >> /etc/milvagoos/dock
 else
-    rm -f $apps/milvagoos-terminal.desktop $apps/milvagoos-claude-code.desktop $apps/milvagoos-code.desktop $apps/milvagoos-vibe.desktop
+    rm -f $apps/milvagoos-terminal.desktop $apps/milvagoos-code.desktop
 fi
 echo "$names" > /etc/milvagoos/names
 has gemini || rm -f $apps/milvagoos-gemini.desktop /usr/share/icons/hicolor/scalable/apps/milvagoos-gemini.svg

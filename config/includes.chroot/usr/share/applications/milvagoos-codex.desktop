@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Codex
-Comment=Codex in the developer box
-Exec=lxterminal -t "Codex" -e milvagoos-box codex
-Icon=lxterminal
-Categories=Development;

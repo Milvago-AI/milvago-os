@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Claude Code
-Comment=Claude Code in the developer box
-Exec=lxterminal -t "Claude Code" -e milvagoos-box claude
-Icon=lxterminal
-Categories=Development;

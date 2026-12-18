@@ -1,0 +1,3 @@
+# This machine's own partitions (milvagoos-install names them) are not media
+# to open: the file manager does not show them.
+ENV{ID_PART_ENTRY_NAME}=="milvagoos-*", ENV{UDISKS_IGNORE}="1"
