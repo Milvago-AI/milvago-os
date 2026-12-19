@@ -1,32 +1,34 @@
-# Marques
+English | [Français](TRADEMARKS.fr.md)
 
-Le code de MilvagoOS est sous licence Apache-2.0 ([LICENSE](LICENSE)). Cette licence ne donne aucun
-droit sur les marques (section 6) : les noms **Milvago** et **MilvagoOS**, ainsi que le symbole et
-les logos de [`config/includes.chroot/usr/share/milvagoos/brand/`](config/includes.chroot/usr/share/milvagoos/brand/),
-appartiennent à Milvago AI, LLC.
+# Trademarks
 
-## Ce qui est permis sans demander
+The MilvagoOS code is licensed under Apache-2.0 ([LICENSE](LICENSE)). That license grants no rights
+to trademarks (section 6): the names **Milvago** and **MilvagoOS**, and the symbol and logos in
+[`config/includes.chroot/usr/share/milvagoos/brand/`](config/includes.chroot/usr/share/milvagoos/brand/),
+belong to Milvago AI, LLC.
 
-- Construire, utiliser et modifier MilvagoOS pour soi ou dans son organisation.
-- Dire qu'un projet est « basé sur MilvagoOS » ou « compatible avec MilvagoOS ».
-- Redistribuer une ISO construite à partir de ce dépôt **sans modification**, sous le nom MilvagoOS.
+## Allowed without asking
 
-## Ce qui demande un accord écrit
+- Building, using and modifying MilvagoOS for yourself or within your organization.
+- Saying that a project is "based on MilvagoOS" or "compatible with MilvagoOS".
+- Redistributing an ISO built from this repository **without modification**, under the name MilvagoOS.
 
-- Distribuer une version **modifiée** sous le nom Milvago ou MilvagoOS, ou avec ses logos.
-- Utiliser les noms ou logos pour un produit, un service ou une offre commerciale.
+## Requires written permission
 
-## Faire un dérivé
+- Distributing a **modified** version under the name Milvago or MilvagoOS, or with its logos.
+- Using the names or logos for a product, a service or a commercial offer.
 
-Un dérivé est le bienvenu, à condition de changer :
+## Making a derivative
 
-1. le nom affiché (`--iso-volume`, `--iso-application` et `--image-name` dans `build.sh`, chaînes de
-   `strings.sh`, menu GRUB) ;
-2. les fichiers de `brand/` et les références à ces fichiers dans le thème ;
-3. la palette si elle permet de confondre le dérivé avec MilvagoOS.
+Derivatives are welcome, provided you change:
 
-## Marques de tiers
+1. the displayed name (`--iso-volume`, `--iso-application` and `--image-name` in `build.sh`, the
+   strings in `strings.sh`, the GRUB menu);
+2. the files in `brand/` and the references to them in the theme;
+3. the palette, if it could make the derivative look like MilvagoOS.
 
-Claude, ChatGPT, Codex, Gemini, Mistral Vibe, Le Chat, Google Chrome, Debian et les autres noms cités appartiennent à leurs
-propriétaires. MilvagoOS n'est ni affilié à eux ni approuvé par eux ; leurs applications sont
-téléchargées chez eux à l'installation, pas redistribuées.
+## Third-party trademarks
+
+Claude, ChatGPT, Codex, Gemini, Mistral Vibe, Le Chat, Google Chrome, Debian and the other names
+mentioned belong to their owners. MilvagoOS is neither affiliated with nor endorsed by them; their
+applications are downloaded from them at install time, not redistributed.

@@ -1,13 +1,13 @@
 [English](README.md) | Français
 
-# Milvago OS, an immutable Debian desktop for browser-and-AI work
+# MilvagoOS, un bureau Debian immuable pour travailler dans le navigateur et avec l'IA
 
 > **Bêta.** Tout MilvagoOS est en bêta : il fonctionne dans nos tests (machines virtuelles), il n'est pas
 > prêt pour un parc en production et il aura des défauts. Voir [État et limites connues](#état-et-limites-connues).
 
 Système d'exploitation de poste de travail **immuable, orienté navigateur, IA et sécurité**, basé sur
 Debian 13 (trixie).
-Un bureau Wayland minimal, au look « liquid glass », où les assistants IA (Claude, ChatGPT, Gemini, Mistral Vibe)
+Un bureau Wayland minimal, à l'aspect de verre dépoli, où les assistants IA (Claude, ChatGPT, Gemini, Mistral Vibe)
 sont des citoyens de première classe, et où tout ce qui n'est pas indispensable est absent ou optionnel.
 Comptes locaux ou comptes d'entreprise Microsoft Entra ID.
 
@@ -37,7 +37,7 @@ Comptes locaux ou comptes d'entreprise Microsoft Entra ID.
 | Domaine | Ce qui est fourni |
 |---|---|
 | Bureau | Wayfire (Wayland), barre de menu en haut de l'écran (menu du symbole Milvago ; réseau Wi-Fi, un clic en choisit un autre), dock (maison, [`dock/`](dock/), masquage automatique en option ; les assistants y attendent, aucun ne s'ouvre tout seul ; les fenêtres réduites attendent à droite d'un séparateur, un clic les fait revenir), widgets (horloge, calendrier, système, sécurité), thèmes clair et sombre |
-| Liquid glass | Plugin Wayfire maison : le flou de Debian + réfraction et reflet sur les bords ([`glass/`](glass/)) |
+| Verre | Plugin Wayfire maison : le flou de Debian + réfraction et reflet sur les bords ([`glass/`](glass/)) |
 | Graphisme | Carte 3D si elle est là, sinon rendu par le processeur (VM sans 3D, carte trop récente, VMware sans accélération) : le bureau démarre quand même |
 | Assistants | Claude Desktop, ChatGPT (avec Codex) et Mistral Vibe (applications des éditeurs), Gemini (fenêtre Chrome dédiée), au choix à l'installation |
 | Assistant rapide | `Super+Espace` : palette flottante sur la sélection ou le presse-papiers, moteur au choix (application connectée, Ollama local ou clé API). La clé API est gardée par un service à part (`milvagoos-ai`) : les programmes de la session peuvent faire faire des requêtes, jamais lire la clé |
@@ -200,7 +200,7 @@ ou WSL2 avec virtualisation imbriquée).
 ```
 build.ps1 / build.sh        build de l'ISO dans un conteneur debian:trixie (live-build)
 vm.ps1 / vm.sh              banc de test QEMU/KVM
-glass/                      plugin liquid glass : patch du plugin blur de Wayfire
+glass/                      plugin de verre : patch du plugin blur de Wayfire
 dock/                       le dock (C, GTK 3, gtk-layer-shell), compilé hors de l'image
 identity/                   comptes d'entreprise : écran de connexion (patch de gtkgreet) et Himmelblau
 config/
@@ -269,7 +269,7 @@ Exceptions et composants tiers dans [NOTICE](NOTICE) : le patch glass est sous M
 sous GPL-3.0, rtk sous Apache 2.0, la police Inter sous SIL OFL.
 
 Les noms **Milvago** et **MilvagoOS** et leurs logos ne sont pas couverts par la licence : les
-règles d'usage et la marche à suivre pour un dérivé sont dans [TRADEMARKS.md](TRADEMARKS.md).
+règles d'usage et la marche à suivre pour un dérivé sont dans [TRADEMARKS.fr.md](TRADEMARKS.fr.md).
 
 L'ISO regroupe des paquets Debian qui gardent chacun leur licence. Le build produit aussi leurs
 sources, `milvagoos-source.iso`, et celles des deux programmes GPL compilés ici plutôt que par

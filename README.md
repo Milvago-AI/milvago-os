@@ -1,13 +1,13 @@
 English | [Français](README.fr.md)
 
-# Milvago OS, an immutable Debian desktop for browser-and-AI work
+# MilvagoOS, an immutable Debian desktop for browser-and-AI work
 
 > **Beta.** Everything in MilvagoOS is beta: it works in our tests (virtual machines), it is not
 > ready for production fleets, and it will have rough edges. See [Status and known limits](#status-and-known-limits).
 
 **Immutable workstation operating system, focused on the browser, AI and security**, based on
 Debian 13 (trixie).
-A minimal Wayland desktop with a "liquid glass" look, where AI assistants (Claude, ChatGPT, Gemini, Mistral Vibe)
+A minimal Wayland desktop with a frosted-glass look, where AI assistants (Claude, ChatGPT, Gemini, Mistral Vibe)
 are first-class citizens, and where everything that is not essential is absent or optional.
 Local accounts or Microsoft Entra ID work accounts.
 
@@ -37,7 +37,7 @@ Local accounts or Microsoft Entra ID work accounts.
 | Area | What is provided |
 |---|---|
 | Desktop | Wayfire (Wayland), menu bar at the top of the screen (Milvago symbol menu; Wi-Fi network, a click picks another), dock (in-house, [`dock/`](dock/), optional autohide; assistants wait there, none opens by itself; minimized windows wait right of a separator, a click brings them back), widgets (clock, calendar, system, security), light and dark themes |
-| Liquid glass | In-house Wayfire plugin: Debian's blur plus refraction and a highlight on the edges ([`glass/`](glass/)) |
+| Glass | In-house Wayfire plugin: Debian's blur plus refraction and a highlight on the edges ([`glass/`](glass/)) |
 | Graphics | 3D card if there is one, otherwise CPU rendering (VM without 3D, card too recent, VMware without acceleration): the desktop still starts |
 | Assistants | Claude Desktop, ChatGPT (with Codex) and Mistral Vibe (the vendors' apps), Gemini (its own Chrome window), chosen at install time |
 | Quick assistant | `Super+Space`: floating palette on the selection or the clipboard, engine of your choice (connected app, local Ollama or API key). The API key is held by a separate service (`milvagoos-ai`): session programs can have requests made, never read the key |
@@ -194,7 +194,7 @@ or WSL2 with nested virtualization).
 ```
 build.ps1 / build.sh        ISO build in a debian:trixie container (live-build)
 vm.ps1 / vm.sh              QEMU/KVM test bench
-glass/                      liquid glass plugin: patch of Wayfire's blur plugin
+glass/                      glass plugin: patch of Wayfire's blur plugin
 dock/                       the dock (C, GTK 3, gtk-layer-shell), built outside the image
 identity/                   work accounts: login screen (gtkgreet patch) and Himmelblau
 config/
