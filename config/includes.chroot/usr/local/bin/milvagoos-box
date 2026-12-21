@@ -15,9 +15,10 @@
 # ponytail: no administrator inside, hence no apt: pip, npm and cargo install
 # in the home; system packages go in a container (below).
 #
-# Containers (Podman, with the docker and compose commands). The box cannot
-# run them itself: a container switches to other user ids (a database's own
-# account), and the box has one. So the engine runs in a second box,
+# Containers: the engine chosen at install, if any. Podman, with the docker
+# and compose commands, or Docker's own engine in its rootless mode. The box
+# cannot run them itself: a container switches to other user ids (a database's
+# own account), and the box has one. So the engine runs in a second box,
 #   milvagoos-box --containers
 # started with the first developer box and stopped with the session. It sees
 # exactly what the developer box sees, and its user holds a range of ids
@@ -25,17 +26,42 @@
 # socket; podman and docker there are clients of it. What a container can be
 # given (-v) is therefore what the box already has: ~/Dev, never the real home.
 # Published ports listen on this machine; the firewall keeps the network out.
-# ponytail: no cgroups in there, so no memory or CPU limit per container and
-# no "podman stats"; that takes the user's systemd session inside the box.
+# Docker's engine also gets a network of its own, which rootlesskit makes
+# with the range of ids (slirp4netns): it builds its containers' bridges there.
+# ponytail: no control groups in there, so no memory or CPU limit per
+# container, no "podman stats", and no Kubernetes in containers: kind, tried
+# on 2026-12-21, stops at its node (no /dev/fuse here, then no control group
+# to give it). That takes the user's systemd session inside the box, which
+# would let a container out of it. k3s, a service of the system, is the local
+# Kubernetes (milvagoos-provision).
 # ponytail: a file a container writes into ~/Dev under another id belongs to
 # an id of the range: delete it from a container, not from the file manager.
 # ponytail: on an install with --gateway the engine is not told the proxy, so
 # images cannot be pulled; pass the session's proxy variables to the service.
+#
+# k3s, when asked for at install, is not in the box: a service of the system
+# (milvagoos-provision). The box holds its administrator's credentials, beside
+# the developer's own (~/.kube/config).
 set -eu
 gui= service=
 [ "${1:-}" != --gui ] || { gui=1; shift; }
-[ "${1:-}" != --containers ] ||
-    { service=1; set -- podman system service --time=0 "unix://$XDG_RUNTIME_DIR/podman/podman.sock"; }
+[ "${1:-}" != --containers ] || service=1
+engine=
+if command -v dockerd > /dev/null; then engine=docker; elif command -v podman > /dev/null; then engine=podman; fi
+# The engine's socket: one folder of the session, seen by both boxes, at the
+# same place inside.
+sockets=$XDG_RUNTIME_DIR/milvagoos-containers
+socket=unix://$sockets/engine.sock
+if [ -n "$service" ]; then
+    case $engine in
+        podman) set -- podman system service --time=0 "$socket" ;;
+        # A stateless machine keeps the home in memory, on a layered file
+        # system the engine's usual storage cannot sit on: plain copies there
+        # (as for Podman, milvagoos-provision).
+        docker) set -- dockerd --host "$socket" $(grep -qx stateless /etc/milvagoos/mode && echo --storage-driver=vfs) ;;
+        *) echo "no container engine was installed" >&2; exit 1 ;;
+    esac
+fi
 [ $# -gt 0 ] || set -- bash
 # rtk for Codex (Claude Code gets it system-wide, /etc/claude-code): Codex
 # reads its hooks from the home, and the box has its own. rtk's own setup
@@ -48,32 +74,49 @@ outer= spaces='--unshare-all --share-net'
 mkdir -p "$HOME/Dev"
 
 if [ -n "$gui" ]; then
-    socket=$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY
-    set -- --ro-bind "$socket" "$socket" --ro-bind /sys /sys --dev-bind-try /dev/dri /dev/dri -- "$@"
+    display=$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY
+    set -- --ro-bind "$display" "$display" --ro-bind /sys /sys --dev-bind-try /dev/dri /dev/dri -- "$@"
 else
     set -- --unsetenv WAYLAND_DISPLAY -- "$@"
 fi
 set -- --bind "$HOME/Dev" "$HOME" --chdir "$HOME" "$@"
-sockets=$XDG_RUNTIME_DIR/milvagoos-podman
 if [ -n "$service" ]; then
-    # The engine's box: entered through Podman's own namespace (the user
-    # and the range of ids), with what the engine cannot do without: the
-    # control groups' folder, which it reads at start, and the device its
-    # network helper makes the containers' interface from.
+    # The engine's box: entered through a namespace that holds the user and
+    # the range of ids (Podman's own, or rootlesskit's for Docker, with a
+    # network), and given what the engine cannot do without: /sys, read-only,
+    # and the device its network helper makes the containers' interface from.
+    # /sys whole, not the control groups' folder alone: the kernel lets a
+    # container have a /sys of its own only where the one it starts from is
+    # complete, and Docker's runtime (runc) has no way around that.
     mkdir -p "$sockets"
-    set -- --bind "$sockets" "$XDG_RUNTIME_DIR/podman" --ro-bind /sys/fs/cgroup /sys/fs/cgroup \
+    set -- --bind "$sockets" "$sockets" --ro-bind /sys /sys \
         --dev-bind /dev/net/tun /dev/net/tun "$@"
-    outer='podman unshare' spaces='--unshare-ipc --unshare-pid --unshare-uts --unshare-cgroup-try'
-elif command -v podman > /dev/null; then
+    spaces='--unshare-ipc --unshare-pid --unshare-uts --unshare-cgroup-try'
+    if [ "$engine" = podman ]; then
+        outer='podman unshare'
+    else
+        # rootlesskit as Docker's own start script calls it (dockerd-rootless.sh):
+        # a writable copy of /etc for the network's name servers, no way from
+        # a container to this machine's own services (127.0.0.1). Its state
+        # folder is where the engine asks it to publish a port: seen inside.
+        state=$XDG_RUNTIME_DIR/milvagoos-rootlesskit
+        rm -rf "$state"
+        outer="rootlesskit --state-dir=$state --net=slirp4netns --mtu=65520 --slirp4netns-sandbox=auto
+            --slirp4netns-seccomp=auto --disable-host-loopback --port-driver=builtin --copy-up=/etc --propagation=rslave"
+        set -- --bind "$state" "$state" "$@"
+    fi
+elif [ -n "$engine" ]; then
     mkdir -p "$sockets"
     if ! systemctl --user --quiet is-active milvagoos-containers; then
         systemd-run --user --quiet --collect --unit milvagoos-containers "$0" --containers
         n=0   # a command given to this box may use the engine at once
-        until [ -S "$sockets/podman.sock" ] || [ "$n" -ge 50 ]; do sleep 0.1; n=$((n + 1)); done
+        until [ -S "$sockets/engine.sock" ] || [ "$n" -ge 50 ]; do sleep 0.1; n=$((n + 1)); done
     fi
-    socket=unix://$XDG_RUNTIME_DIR/podman/podman.sock
-    set -- --bind "$sockets" "$XDG_RUNTIME_DIR/podman" --setenv CONTAINER_HOST "$socket" --setenv DOCKER_HOST "$socket" "$@"
+    set -- --bind "$sockets" "$sockets" --setenv CONTAINER_HOST "$socket" --setenv DOCKER_HOST "$socket" "$@"
 fi
+# k3s: its administrator's credentials after the developer's own, which is
+# where kubectl writes.
+[ ! -x /usr/local/bin/k3s ] || set -- --setenv KUBECONFIG "$HOME/.kube/config:/etc/rancher/k3s/k3s.yaml" "$@"
 # Only what is listed here exists inside. --unshare-all: own process list, own
 # IPC, no view of the session's; --share-net gives the network back. Its own
 # machine name, so the shell's prompt says where you are.

@@ -12,6 +12,7 @@
 #         printing   printing and scanning      office  ONLYOFFICE Desktop Editors
 #         remote     Windows remote desktop     developer  the developer mode
 #         bluetooth  Bluetooth devices          vpn  VPN clients
+#       /etc/milvagoos/devtools names the developer mode's tools (devtools.sh).
 #       /etc/milvagoos/identity (entra:DOMAIN) asks for company accounts: the
 #       people of that Microsoft Entra ID domain sign in, no local account does.
 #   milvagoos-provision upgrade
@@ -38,6 +39,122 @@ direct=$(cat /etc/milvagoos/noproxy 2>/dev/null || true)
 if [ -n "$proxy" ]; then
     export http_proxy="http://$proxy" https_proxy="http://$proxy" no_proxy="localhost,127.0.0.1,::1${direct:+,$direct}"
 fi
+keys=/usr/share/milvagoos/keys
+
+# The developer mode's tools: those named in /etc/milvagoos/devtools
+# (milvagoos-install --dev-tools, the installer's own screen; devtools.sh
+# lists them all). An install older than that choice has no such file: these
+# are what it had.
+devtools=$(cat /etc/milvagoos/devtools 2>/dev/null || echo "code vim c python podman aicli ollama")
+tool() { opt developer && case " $devtools " in *" $1 "*) ;; *) return 1 ;; esac; }
+
+# repo NAME URL SUITE PACKAGE...: a publisher's signed repository, for the
+# packages named and nothing else. Whatever more it carries stays behind
+# Debian's own: Google's has a kubectl, Microsoft's a procdump. Its key was
+# pinned when the image was built (0500-system.hook.chroot).
+repo() {
+    name=$1 url=$2 suite=$3
+    shift 3
+    cp "$keys/$name.gpg" /usr/share/keyrings/
+    echo "deb [arch=amd64 signed-by=/usr/share/keyrings/$name.gpg] $url $suite" > "/etc/apt/sources.list.d/$name.list"
+    host=${url#https://}
+    host=${host%%/*}
+    printf 'Package: *\nPin: origin %s\nPin-Priority: 100\n\nPackage: %s\nPin: origin %s\nPin-Priority: 500\n' \
+        "$host" "$*" "$host" > "/etc/apt/preferences.d/$name"
+    packages="${packages:-} $*"
+}
+# kubectl: Kubernetes has one repository per minor version. The current one,
+# at install and again at each update.
+k8s_repo() {
+    minor=$(curl -fsSL https://dl.k8s.io/release/stable.txt | sed -n 's/^\(v[0-9][0-9]*\.[0-9][0-9]*\)\.[0-9][0-9]*$/\1/p')
+    [ -n "$minor" ] || { echo "no Kubernetes version at dl.k8s.io" >&2; exit 1; }
+    repo kubernetes "https://pkgs.k8s.io/core:/stable:/$minor/deb/" / kubectl
+}
+
+# k9s and k3s have no signed repository: a file of a GitHub release and its
+# SHA-256, both on the release's page. That checksum catches a damaged
+# download, not a tampered release.
+# ponytail: a new version arrives with the next system image, which other
+# updates trigger: these two are not looked for by themselves.
+latest() { # latest REPO: the tag of its latest release
+    t=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$1/releases/latest")
+    t=${t##*/}
+    echo "$t" | grep -Ex 'v[0-9]+(\.[0-9]+)+(\+k3s[0-9]+)?' || { echo "unexpected $1 version: $t" >&2; exit 1; }
+}
+fetch() { # fetch REPO TAG FILE SUMS: that release's FILE, checked, in /var/tmp
+    curl -fsSL --retry 8 --retry-all-errors -o "/var/tmp/$3" "https://github.com/$1/releases/download/$2/$3"
+    sum=$(curl -fsSL "https://github.com/$1/releases/download/$2/$4" | awk -v f="$3" '$2 == f { print $1 }')
+    echo "$sum  /var/tmp/$3" | sha256sum --check --quiet
+}
+k9s_install() {
+    tag=$(latest derailed/k9s)
+    [ "$(dpkg-query -W -f '${Version}' k9s 2>/dev/null)" != "${tag#v}" ] || return 0
+    fetch derailed/k9s "$tag" k9s_linux_amd64.deb checksums.sha256
+    $apt install --no-install-recommends /var/tmp/k9s_linux_amd64.deb
+    rm -f /var/tmp/k9s_linux_amd64.deb
+}
+k3s_version() { /usr/local/bin/k3s --version 2>/dev/null | awk 'NR == 1 { print $3 }'; }
+k3s_install() {
+    tag=$(latest k3s-io/k3s)
+    [ "$(k3s_version)" != "$tag" ] || return 0
+    fetch k3s-io/k3s "$tag" k3s sha256sum-amd64.txt
+    install -m 755 /var/tmp/k3s /usr/local/bin/k3s
+    rm -f /var/tmp/k3s
+}
+# k3s (developer mode, when asked for): a Kubernetes that is a service of the
+# system, as root: the one tool that does not run in the developer box. The
+# box holds the cluster administrator's credentials
+# (/etc/rancher/k3s/k3s.yaml, readable by the session's user), and who
+# administers the cluster can run a container as root on this machine: with
+# k3s, the box's user is an administrator of the machine.
+# The firewall still lets nobody in from the network: all it opens is the
+# pods' own network (cni0), inside this machine.
+# Its images and state live with the user's files on a personal install
+# (milvagoos-unlock, which starts it once they are open), and in memory on a
+# stateless one, where it starts with the machine: an empty cluster each time.
+# Never on the system's own layered file system: the containers' storage
+# cannot sit on it.
+# ponytail: k3s as published, its Traefik and load balancer included. Not with
+# --gateway (milvagoos-install): the pods' traffic would not go through it.
+k3s_setup() { # k3s_setup MODE USER
+    cat > /etc/systemd/system/k3s.service <<EOF
+[Unit]
+Description=k3s, a Kubernetes on this machine (developer mode)
+Documentation=https://docs.k3s.io
+After=network-online.target nftables.service
+Wants=network-online.target
+
+[Service]
+Type=notify
+ExecStartPre=/bin/sh -c 'mkdir -p /var/lib/rancher/k3s; mountpoint -q /var/lib/rancher/k3s || mount -t tmpfs -o mode=700 tmpfs /var/lib/rancher/k3s'
+ExecStart=/usr/local/bin/k3s server --write-kubeconfig-mode 0640 --write-kubeconfig-group $2
+KillMode=process
+Delegate=yes
+LimitNOFILE=1048576
+LimitNPROC=infinity
+TasksMax=infinity
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    mkdir -p /etc/nftables.d
+    cat > /etc/nftables.d/k3s.nft <<'EOF'
+# k3s (developer mode): the pods' own network, inside this machine. No rule
+# here names an interface the outside can reach.
+table inet filter {
+    chain input {
+        iifname "cni0" accept
+    }
+    chain forward {
+        ct state established,related accept
+        iifname "cni0" accept
+    }
+}
+EOF
+    [ "$1" != stateless ] || systemctl enable k3s.service
+}
 
 # Ollama (developer mode) has no signed repository: an archive and its SHA-256,
 # both on its GitHub release page. That checksum catches a damaged download,
@@ -114,6 +231,7 @@ versions() {
     {
         dpkg-query -W -f '${Package} ${Version}\n'
         [ ! -f /usr/lib/ollama/version ] || echo "ollama $(cat /usr/lib/ollama/version)"
+        [ ! -x /usr/local/bin/k3s ] || echo "k3s $(k3s_version)"
         [ ! -x /opt/mistral-vibe/bin/pip ] || /opt/mistral-vibe/bin/pip show mistral-vibe 2> /dev/null | sed -n 's/^Version: /vibe-cli /p'
     } | LC_ALL=C sort
 }
@@ -121,10 +239,13 @@ versions() {
 [ "$1" != vibe-pending ] || { dpkg-query -W vibe > /dev/null 2>&1 && vibe_pending; exit; }
 
 if [ "$1" = upgrade ]; then
+    [ ! -e /etc/apt/sources.list.d/kubernetes.list ] || k8s_repo
     apt-get update
     $apt dist-upgrade
     $apt autoremove --purge
-    if opt developer; then ollama_install; fi
+    ! tool ollama || ollama_install
+    ! tool k9s || k9s_install
+    ! tool k3s || k3s_install
     ! dpkg-query -W vibe > /dev/null 2>&1 || vibe_install
     [ ! -d /opt/mistral-vibe ] || vibe_cli_install
     apt-get clean
@@ -194,7 +315,6 @@ rm -f /etc/systemd/system/milvagoos-installer.service /etc/systemd/system/milvag
 systemctl enable getty@tty2.service
 
 sed -i '/^deb-src/d' /etc/apt/sources.list   # nobody builds packages here
-keys=/usr/share/milvagoos/keys
 packages=google-chrome-stable
 cp $keys/google-chrome.asc /usr/share/keyrings/google-chrome.asc
 echo "deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.asc] https://dl.google.com/linux/chrome/deb/ stable main" \
@@ -289,9 +409,43 @@ fi
 # document and a remote session open together can; the rest of the desktop
 # (browser, assistants, editor) is out of their reach.
 if opt developer; then
-    # A terminal, git, compilers, an editor: all of it runs in the developer
-    # box (milvagoos-box), never straight on the desktop.
-    packages="$packages lxterminal git openssh-client curl zstd build-essential python3-venv vim code"
+    # A terminal and git: the developer mode itself. Everything else is a
+    # choice (devtools.sh). All of it runs in the developer box
+    # (milvagoos-box), never straight on the desktop; k3s is the one
+    # exception (k3s_setup).
+    packages="$packages lxterminal git openssh-client curl zstd"
+    # The tools that are Debian's own packages and need nothing else.
+    for t in $devtools; do
+        case $t in
+            vim) p=vim ;;
+            neovim) p=neovim ;;
+            c) p="build-essential gdb cmake pkgconf" ;;
+            python) p="python3-venv python3-pip pipx" ;;
+            go) p=golang-go ;;
+            rust) p="rustc cargo" ;;
+            java) p=default-jdk-headless ;;
+            ansible) p=ansible ;;
+            aws) p=awscli ;;
+            azure) p=azure-cli ;;
+            gh) p=gh ;;
+            db) p="postgresql-client mariadb-client redis-tools sqlite3" ;;
+            shell) p="tmux ripgrep fd-find fzf jq htop make" ;;
+            *) p= ;;
+        esac
+        packages="$packages $p"
+    done
+    # The tools Debian does not carry, or carries too old to be of use (its
+    # Node.js is past its publisher's support, its kubectl six versions
+    # behind): each from its publisher's signed repository.
+    # ponytail: Node.js 24 and .NET 10 are the long-term versions of 2026-12;
+    # the next ones are a change here and in devtools.sh.
+    ! tool node || repo nodesource https://deb.nodesource.com/node_24.x "nodistro main" nodejs
+    ! tool dotnet || repo microsoft-2025 https://packages.microsoft.com/debian/13/prod "trixie main" dotnet-sdk-10.0
+    ! tool kubectl || k8s_repo
+    ! tool helm || repo helm https://packages.buildkite.com/helm-linux/helm-debian/any/ "any main" helm
+    ! tool opentofu || repo opentofu https://packages.opentofu.org/opentofu/tofu/any/ "any main" tofu
+    ! tool gcloud || repo google-cloud https://packages.cloud.google.com/apt "cloud-sdk main" google-cloud-cli
+    ! tool k3s || k3s_setup "$mode" "$user"
     if opt nvidia; then
         # An NVIDIA card (seen by milvagoos-install): NVIDIA's own driver from
         # Debian (non-free), so that Ollama runs models on the card (CUDA).
@@ -305,10 +459,11 @@ if opt developer; then
         # The driver's module is named after Debian's packaging.
         echo "options nvidia-current-drm modeset=1" > /etc/modprobe.d/milvagoos-nvidia.conf
     fi
-    # Visual Studio Code: the file name and the key path are the ones the
-    # package uses itself, so it rewrites this entry instead of adding a second.
-    cp $keys/microsoft.gpg /usr/share/keyrings/microsoft.gpg
-    cat > /etc/apt/sources.list.d/vscode.sources <<'EOF'
+    if tool code; then
+        # Visual Studio Code: the file name and the key path are the ones the
+        # package uses itself, so it rewrites this entry instead of adding a second.
+        cp $keys/microsoft.gpg /usr/share/keyrings/microsoft.gpg
+        cat > /etc/apt/sources.list.d/vscode.sources <<'EOF'
 Types: deb
 URIs: https://packages.microsoft.com/repos/code
 Suites: stable
@@ -316,41 +471,55 @@ Components: main
 Architectures: amd64
 Signed-By: /usr/share/keyrings/microsoft.gpg
 EOF
-    echo "code code/add-microsoft-repo boolean true" | debconf-set-selections
-    # The editor's own launchers would start it outside the box ("open with"
-    # in the file manager): set them aside, ours is the only one.
-    for f in code code-url-handler; do
-        dpkg-divert --local --rename --divert "/usr/share/milvagoos/$f.desktop" --add "/usr/share/applications/$f.desktop"
-    done
-    if has claude; then
-        # Claude Code: paths as in https://code.claude.com/docs/en/setup
-        install -D -m 644 $keys/claude-code.asc /etc/apt/keyrings/claude-code.asc
-        echo "deb [signed-by=/etc/apt/keyrings/claude-code.asc] https://downloads.claude.ai/claude-code/apt/stable stable main" \
-            > /etc/apt/sources.list.d/claude-code.list
-        packages="$packages claude-code"
+        echo "code code/add-microsoft-repo boolean true" | debconf-set-selections
+        # The editor's own launchers would start it outside the box ("open
+        # with" in the file manager): set them aside, ours is the only one.
+        for f in code code-url-handler; do
+            dpkg-divert --local --rename --divert "/usr/share/milvagoos/$f.desktop" --add "/usr/share/applications/$f.desktop"
+        done
+        packages="$packages code"
     fi
-    ! has mistral || packages="$packages python3-venv"   # the Vibe CLI (vibe_cli_install)
-    # Codex, OpenAI's coding agent for the terminal, is part of the ChatGPT
-    # package (signed repository, updated with it): only its command is
-    # missing from the path.
-    ! has openai || ln -sf /usr/lib/chatgpt/resources/codex /usr/local/bin/codex
-    # Containers: Podman with the docker and compose commands, no system
-    # service and no administrator: the engine runs in a box of its own
-    # (milvagoos-box). passt is the containers' network. uidmap gives the user
-    # the range of ids containers switch to: two setuid programs, run once
-    # when that box starts.
-    packages="$packages podman uidmap passt podman-compose podman-docker"
-    for f in /etc/subuid /etc/subgid; do
-        touch $f
-        sed -i '/^ai:/d' $f   # the placeholder account's range: usermod left it under the old name
-        grep -q "^$user:" $f || echo "$user:100000:65536" >> $f
-    done
+    # The chosen assistants' coding agents for the terminal.
+    if tool aicli; then
+        if has claude; then
+            # Claude Code: paths as in https://code.claude.com/docs/en/setup
+            install -D -m 644 $keys/claude-code.asc /etc/apt/keyrings/claude-code.asc
+            echo "deb [signed-by=/etc/apt/keyrings/claude-code.asc] https://downloads.claude.ai/claude-code/apt/stable stable main" \
+                > /etc/apt/sources.list.d/claude-code.list
+            packages="$packages claude-code"
+        fi
+        ! has mistral || packages="$packages python3-venv"   # the Vibe CLI (vibe_cli_install)
+        # Codex, OpenAI's, is part of the ChatGPT package (signed repository,
+        # updated with it): only its command is missing from the path.
+        ! has openai || ln -sf /usr/lib/chatgpt/resources/codex /usr/local/bin/codex
+    fi
+    # Containers, with no system service and no administrator: the engine
+    # runs in a box of its own (milvagoos-box). Either Podman, with the docker
+    # and compose commands (passt is its containers' network), or Docker's own
+    # engine in its rootless mode (rootlesskit and slirp4netns are what that
+    # mode is made of), both Debian's packages. uidmap gives the user the
+    # range of ids containers switch to: two setuid programs, run once when
+    # that box starts.
+    ! tool podman || packages="$packages podman uidmap passt podman-compose podman-docker"
+    if tool docker; then
+        # Debian's packages start the engine as root with the machine: not here.
+        systemctl mask docker.service docker.socket containerd.service
+        packages="$packages docker.io docker-cli docker-compose docker-buildx rootlesskit slirp4netns uidmap"
+    fi
+    if tool podman || tool docker; then
+        for f in /etc/subuid /etc/subgid; do
+            touch $f
+            sed -i '/^ai:/d' $f   # the placeholder account's range: usermod left it under the old name
+            grep -q "^$user:" $f || echo "$user:100000:65536" >> $f
+        done
+    fi
     # A stateless machine keeps the home in memory, on a layered file system
     # that the engine's usual storage (overlay) cannot sit on: there, each
-    # layer of an image is stored as a plain copy.
+    # layer of an image is stored as a plain copy (Podman here, Docker in
+    # milvagoos-box).
     # ponytail: copies cost memory and time; a memory file system of its own
     # for the engine's storage is the upgrade if stateless developers use it.
-    [ "$mode" != stateless ] || printf '[storage]\ndriver = "vfs"\n' > /etc/containers/storage.conf
+    [ "$mode" != stateless ] || ! tool podman || printf '[storage]\ndriver = "vfs"\n' > /etc/containers/storage.conf
 fi
 # Company accounts: greetd (Debian), which runs the sign-in screen and starts
 # the session of whoever it let in, and Himmelblau, which checks people with
@@ -405,6 +574,9 @@ fi
 apt-get update
 # shellcheck disable=SC2086  # $packages is a list
 $apt install --no-install-recommends $packages
+# Now, not at the end: the archives (2.3 GB with every developer tool) would
+# sit on the system partition while Ollama's is downloaded and unpacked.
+apt-get clean
 if opt nvidia; then
     # Debian's packages leave the free driver in charge until told otherwise:
     # this puts in place the settings that load NVIDIA's driver at start and
@@ -412,10 +584,12 @@ if opt nvidia; then
     update-glx --set glx /usr/lib/nvidia
     update-initramfs -u
 fi
-if opt developer; then ollama_install; fi
+! tool ollama || ollama_install
+! tool k9s || k9s_install
+! tool k3s || k3s_install
 if has mistral; then
     vibe_install
-    if opt developer; then vibe_cli_install; fi
+    ! tool aicli || vibe_cli_install
 fi
 apt-get clean
 rm -rf /var/lib/apt/lists/*
@@ -542,7 +716,7 @@ if opt developer; then
     # of the Terminal. Codex's place inside the ChatGPT package is not
     # documented: if it moves, its command goes, not the install.
     [ -x /usr/local/bin/codex ] || rm -f /usr/local/bin/codex
-    echo "$apps/milvagoos-code.desktop" >> /etc/milvagoos/dock
+    if tool code; then echo "$apps/milvagoos-code.desktop" >> /etc/milvagoos/dock; else rm -f $apps/milvagoos-code.desktop; fi
 else
     rm -f $apps/milvagoos-terminal.desktop $apps/milvagoos-code.desktop
 fi

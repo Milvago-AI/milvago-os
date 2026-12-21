@@ -5,11 +5,12 @@
 # Prints its progress as "PERCENT STEP" lines; details go to standard error.
 #
 # Whole-disk layout (GPT): BIOS boot 1 MiB, EFI 300 MiB, system 16 GiB (two
-# image slots and the room to build one; 28 GiB with the NVIDIA driver), then
+# image slots and the room to build one; 36 GiB with --developer), then
 # the encrypted data partition (personal), or with --identity 256 MiB for the
 # machine's registration.
 set -euo pipefail
 . /usr/share/milvagoos/system.sh
+. /usr/share/milvagoos/devtools.sh
 
 usage() {
     cat <<'EOF'
@@ -19,7 +20,7 @@ MilvagoOS advanced install
 
   TARGET     /dev/DISK           the whole disk is erased and laid out (BIOS and UEFI)
              ESP,SYSTEM[,DATA]   your own partitions, on one GPT disk (UEFI only):
-                                 SYSTEM (12 GiB or more, 24 with --nvidia) and DATA are erased; ESP is
+                                 SYSTEM (12 GiB or more, 32 with --developer) and DATA are erased; ESP is
                                  kept if already FAT, and gets EFI/BOOT/BOOTX64.EFI.
                                  With --identity the third one (64 MiB or more, erased)
                                  holds the machine's registration instead
@@ -41,14 +42,28 @@ MilvagoOS advanced install
              --screenshare   screen sharing in video calls (asked for each time)
              --bluetooth     Bluetooth devices (headsets, speakers, mice); without it
                              the system refuses to load the Bluetooth driver
-             --developer     terminal, git, compilers, Visual Studio Code, Ollama,
-                             containers (Podman, with the docker and compose commands),
-                             Claude Code with the claude assistant, Codex with openai;
-                             all in a box that sees none of the user's other files
+             --developer     a terminal, git and the developer's tools, in a box that
+                             sees none of the user's other files. Without --dev-tools:
+                             every tool below but docker and k3s.
+             --dev-tools LIST   with --developer, these tools only, comma-separated
+                             ("" for none). docker is Docker's own engine, rootless,
+                             in place of podman: one of the two at most. k3s is a
+                             Kubernetes as a system service, as root: who uses the
+                             box then administers the machine; not with --gateway.
+                               code vim neovim   editors
+                               c python node go rust java dotnet   languages
+                               podman | docker   containers, no administrator
+                               kubectl helm k9s k3s        Kubernetes
+                               opentofu ansible aws azure gcloud gh   cloud
+                               db   psql, mariadb, redis-cli, sqlite3
+                               shell   tmux, ripgrep, fd, fzf, jq, htop, make
+                               aicli   Claude Code, Codex, Vibe: the chosen assistants'
+                               ollama   local models
              --nvidia        with --developer: the NVIDIA driver, so Ollama runs models
                              on the graphics card (CUDA). Set by itself when the
-                             machine has an NVIDIA card. With Secure Boot on, the
-                             first restart asks for a code this install prints.
+                             machine has an NVIDIA card and ollama is among the tools.
+                             With Secure Boot on, the first restart asks for a code
+                             this install prints.
              --identity entra:DOMAIN   company accounts (Microsoft Entra ID, through
                              Himmelblau): each person signs in with a work address
                              of that domain, and no local account can. MODE is then
@@ -86,9 +101,11 @@ die() { echo "milvagoos-install: $*" >&2; exit 1; }
 partn() { cat "/sys/class/block/$(lsblk -dno KNAME "$1")/partition"; }   # a partition's number
 
 ssh_key= gateway= proxy= noproxy= network= identity= soft_keys= name=milvagoos options=()
+devtools=$(dev_default) dev_given=
 while [[ ${1:-} == --* ]]; do
     case $1 in
         --help) usage; exit 0 ;;
+        --dev-tools) devtools=${2?--dev-tools needs a list}; devtools=${devtools//,/ } dev_given=1; shift 2 ;;
         --network) network=1; shift ;;
         --proxy) proxy=${2:?--proxy needs http://HOST:PORT}; shift 2 ;;
         --no-proxy) noproxy=${2:?--no-proxy needs a list}; shift 2 ;;
@@ -151,7 +168,14 @@ done
 [[ -z $nvidia || -n $developer ]] || die "--nvidia goes with --developer"
 # The developer box and its containers are built around the one local account.
 [[ -z $identity || -z $developer ]] || die "--identity does not go with --developer yet"
-if [[ -n $developer && -z $nvidia ]]; then
+# The developer's tools: known names, and one container engine at most.
+[[ -z $dev_given || -n $developer ]] || die "--dev-tools goes with --developer"
+[[ -n $developer ]] || devtools=
+for t in $devtools; do dev_known "$t" || die "unknown developer tool: $t (see --help)"; done
+[[ " $devtools " != *" podman "* || " $devtools " != *" docker "* ]] || die "--dev-tools takes podman or docker, not both"
+# k3s forwards its pods' traffic itself: it would not go through the gateway.
+[[ -z $gateway || " $devtools " != *" k3s "* ]] || die "--gateway does not go with k3s"
+if [[ -n $developer && -z $nvidia && " $devtools " == *" ollama "* ]]; then
     for d in /sys/bus/pci/devices/*; do
         if [[ $(cat "$d/vendor") == 0x10de && $(cat "$d/class") == 0x03* ]]; then nvidia=1; fi
     done
@@ -159,10 +183,18 @@ if [[ -n $developer && -z $nvidia ]]; then
 fi
 # The driver and its CUDA libraries make a system image of 5 GiB (measured
 # with every option), against 16 GiB for two images and the room to build one.
+# So do the developer's tools: with all of them the system is 12.7 GB unpacked
+# and its image 4.1 GB (measured on 2026-12-21), both on this partition while
+# the install packs it; the driver adds some 4 GB and 2 GB to those. An
+# update is what takes the room: the two slots' images, the new one being
+# written and what the update changed (Ollama whole, 6 GB with CUDA) come to
+# some 26 GB (reckoned from those sizes, not measured), hence 36 GiB.
+# ponytail: the same size whatever the tools chosen; count them if developer
+# installs on small disks matter.
 # disk_min is in GB (10^9 bytes), as disks are sold and as the screens and the
 # README say it.
 sys_size=16 sys_min=12 disk_min=25
-[[ -z $nvidia ]] || sys_size=28 sys_min=24 disk_min=40
+[[ -z $nvidia && -z $developer ]] || sys_size=36 sys_min=32 disk_min=48
 
 medium=$(findmnt -no SOURCE /run/live/medium)
 medium_disk=$(lsblk -dnpo PKNAME "$medium")
@@ -299,6 +331,7 @@ sed -i "s/\bmilvagoos\b/$name/" "$sys/work/etc/hosts"
 grep -qw "$name" "$sys/work/etc/hosts"
 # What to add is asked of milvagoos-provision by an empty file per option.
 for o in "${options[@]}"; do install -D -m 644 /dev/null "$sys/work/etc/milvagoos/$o"; done
+[[ -z $developer ]] || install -D -m 644 /dev/stdin "$sys/work/etc/milvagoos/devtools" <<< "$devtools"
 [[ -z $gateway ]] || install -D -m 644 /dev/stdin "$sys/work/etc/milvagoos/gateway" <<< "$gateway"
 [[ -z $identity ]] || install -D -m 644 /dev/stdin "$sys/work/etc/milvagoos/identity" <<< "$identity"
 [[ -z $identity || $hsm == tpm ]] || install -D -m 644 /dev/null "$sys/work/etc/milvagoos/soft-keys"

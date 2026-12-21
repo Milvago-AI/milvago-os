@@ -51,6 +51,16 @@ check() { # the password on standard input
         # Its account's number may change with a new system image: owned again.
         mkdir -p /persist/milvagoos-ai && chown -R milvagoos-ai:milvagoos-ai /persist/milvagoos-ai &&
             chmod 700 /persist/milvagoos-ai || true
+        # k3s (developer mode, when asked for at install): its images and
+        # state, encrypted with the rest; then it starts. Containers need what
+        # the user's files do without: device files and setuid programs.
+        if [ -x /usr/local/bin/k3s ]; then
+            mkdir -p /persist/k3s/data /persist/k3s/etc /var/lib/rancher/k3s /etc/rancher &&
+                mount --bind /persist/k3s/data /var/lib/rancher/k3s &&
+                mount -o remount,bind,dev,suid /var/lib/rancher/k3s &&
+                mount --bind /persist/k3s/etc /etc/rancher &&
+                systemctl start --no-block k3s.service || true
+        fi
         nmcli connection reload || true
         return 0
     fi

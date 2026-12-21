@@ -3,7 +3,8 @@
 # on the screen of the install medium (milvagoos-installer.service). Collects the choices, then hands
 # them to milvagoos-install, which checks them again and does the work.
 #   1 language, keyboard   k keyboard variant and test   2 network, proxy
-#   3 assistants, time zone   o options   a whose accounts: a local one, or a company's
+#   3 assistants, time zone   o options   d the developer's tools (developer mode)
+#   a whose accounts: a local one, or a company's
 #   4 personal or stateless, user name, password (local account)
 #   r the administrator's (root) password, both kinds of accounts
 #   e the company's domain, the machine's name (company accounts)
@@ -17,6 +18,7 @@ mkdir -p "$HOME/.config/milvagoos"
 . /usr/share/milvagoos/strings.sh
 . /usr/share/milvagoos/ui.sh
 . /usr/share/milvagoos/system.sh   # tpm_keeps_keys
+. /usr/share/milvagoos/devtools.sh
 rm -f "$HOME/.config/milvagoos/busy" "$HOME/.config/milvagoos/retheme"
 milvagoos-theme installer
 
@@ -41,6 +43,52 @@ timezone= mode=personal user= host=milvagoos password= root= disk= identity= dom
 net_dev= net_method=auto net_addr= net_gw= net_dns= net_search= proxy= noproxy=
 ipv4='((25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])'
 bad() { message "$(title "$L_N_BAD")\n\n$(note "$1")"; return 2; }
+
+# d: the developer mode's tools (devtools.sh), in three columns, the default
+# ones ticked; the container engine is one choice of a list. Keeps the
+# choice in dev_sel, the names milvagoos-install --dev-tools takes. Fails on
+# Back.
+dev_sel=$(dev_default)
+dev_screen() {
+    local -a args=() order=() values=()
+    local col id on mb label c n i rows engines answer sel=
+    chosen() { [[ " $dev_sel " == *" $1 "* ]]; }
+    size() { [[ $2 == - ]] && echo "$1" || echo "$1 · $2 $L_MB"; }
+    rows=$(awk '$1 > 0 { n[$1]++ } END { for (c in n) if (n[c] > m) m = n[c]; print m }' <<< "$dev_tools")
+    engines=$(while read -r col id on mb label; do
+        [[ $id == podman || $id == docker ]] && printf '%s%s!' "$(chosen "$id" && echo ^)" "$(size "$label" "$mb")"
+    done <<< "$dev_tools")
+    engines+=$(chosen podman || chosen docker || echo ^)$L_DV_NONE
+    # yad fills a form column by column, each as long as the longest: the
+    # short ones are padded with blank lines.
+    for c in 1 2 3; do
+        n=0
+        while read -r col id on mb label; do
+            [[ $col == "$c" ]] || continue
+            n=$((n + 1))
+            order+=("$id")
+            [[ $label != L_* ]] || label=${!label}
+            case $id in
+                -) args+=(--field="<b>$label</b>:LBL" "") ;;
+                engine) args+=(--field="$L_DV_ENGINE:CB" "$engines") ;;
+                *) args+=(--field="$(size "$label" "$mb"):CHK" "$(chosen "$id" && echo TRUE || echo FALSE)") ;;
+            esac
+        done <<< "$dev_tools"
+        for (( ; n < rows; n++)); do order+=(-); args+=(--field=" :LBL" ""); done
+    done
+    answer=$(ask --form --columns=3 --width=1040 --separator="$sep" \
+        --text="$(kicker "$L_I_KICKER")\n\n$(title "$L_DV_TITLE")\n$(note "$L_DV_SUB")\n$(note "$L_DV_SUB2")\n" \
+        "${args[@]}" --button="$L_BACK":1 --button="$L_NEXT":0) || return 1
+    IFS=$sep read -r -a values <<< "$answer"
+    for i in "${!order[@]}"; do
+        case ${order[i]} in
+            -) ;;
+            engine) case ${values[i]:-} in Podman*) sel+=" podman" ;; Docker*) sel+=" docker" ;; esac ;;
+            *) [[ ${values[i]:-} != TRUE ]] || sel+=" ${order[i]}" ;;
+        esac
+    done
+    dev_sel=${sel# }
+}
 network_screen() {
     local devices methods answer dev method con out
     devices=$(nmcli -t -f DEVICE,TYPE,STATE device | awk -F: -v cur="$net_dev" '
@@ -161,7 +209,9 @@ while :; do
         [[ $office == TRUE ]] && options+=(--office)
         [[ $remote == TRUE ]] && options+=(--remote)
         [[ $developer == TRUE ]] && options+=(--developer)
-        step=a
+        if [[ $developer == TRUE ]]; then step=d; else step=a; fi
+        ;;
+    d)  if dev_screen; then step=a; else step=o; fi
         ;;
     a)  # Whose accounts: the machine's own one, or a company's (Microsoft Entra
         # ID, the one provider proved so far). Checked here for the message;
@@ -169,7 +219,7 @@ while :; do
         if [[ -n $identity ]]; then kinds="$L_ID_LOCAL!^Microsoft Entra ID"; else kinds="^$L_ID_LOCAL!Microsoft Entra ID"; fi
         answer=$(form --text="$(kicker "$L_I_KICKER")\n\n$(title "$L_ID_TITLE")\n$(note "$L_ID_SUB")\n$(note "$L_ID_SUB2")\n" \
             --field="$L_ID_PROVIDER:CB" "$kinds" \
-            --button="$L_BACK":1 --button="$L_NEXT":0) || { step=o; continue; }
+            --button="$L_BACK":1 --button="$L_NEXT":0) || { if [[ $developer == TRUE ]]; then step=d; else step=o; fi; continue; }
         IFS=$sep read -r choice _ <<< "$answer"
         identity=
         if [[ $choice == "$L_ID_LOCAL" ]]; then step=4; continue; fi
@@ -228,16 +278,19 @@ while :; do
         step=5
         ;;
     5)  # Whole disks big enough, minus the one this installer started from.
-        before=r
+        # The developer's tools take a larger system partition, as the NVIDIA
+        # driver does (milvagoos-install).
+        before=r disk_min=25
+        [[ $developer != TRUE ]] || disk_min=48
         medium=$(findmnt -no SOURCE /run/live/medium)
         self=$(lsblk -dnpo PKNAME "$medium")
-        disks=$(lsblk -dnpbo NAME,SIZE,TYPE,MODEL | awk -v self="${self:-$medium}" '
-            $3 == "disk" && $2 >= 25e9 && $1 != self && $1 !~ /zram|loop/ {
+        disks=$(lsblk -dnpbo NAME,SIZE,TYPE,MODEL | awk -v self="${self:-$medium}" -v min="$disk_min" '
+            $3 == "disk" && $2 >= min * 1e9 && $1 != self && $1 !~ /zram|loop/ {
                 model = ""; for (i = 4; i <= NF; i++) model = model " " $i
                 printf "%s%s · %d GB%s", (n++ ? "!" : ""), $1, $2 / 1e9, (model == "" ? "" : " ·" model)
             }')
         if [[ -z $disks ]]; then
-            message "$(title "$L_I_NO_DISK")"
+            message "$(title "${L_I_NO_DISK/25/$disk_min}")"
             step=$before
             continue
         fi
@@ -251,6 +304,7 @@ while :; do
     6)  network=(--network)   # what screen 2 set on this medium goes with the install
         [[ -z $proxy ]] || network+=(--proxy "$proxy")
         [[ -z $noproxy ]] || network+=(--no-proxy "$noproxy")
+        [[ $developer != TRUE ]] || network+=(--dev-tools "${dev_sel// /,}")
         # Company accounts: no local account, hence no name and no password, and
         # nothing kept between two starts.
         kind=$mode who=$user

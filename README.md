@@ -67,8 +67,9 @@ installer, printing, Bluetooth, VPN and ONLYOFFICE are checked by default.
 | `--vpn` | WireGuard, OpenVPN, openconnect (Fortinet, Cisco AnyConnect, GlobalProtect, Ivanti) |
 | `--screenshare` | Screen sharing in video conferences |
 | `--bluetooth` | Bluetooth devices (otherwise the driver is blocked) |
-| `--developer` | Terminal, git, compilers, VS Code, Ollama, Podman, Claude Code / Codex (and the Vibe CLI with Mistral) as Terminal commands (the dock gets Terminal and VS Code), all inside an isolated box (`milvagoos-box`) that only sees `~/Dev` |
-| `--nvidia` | With `--developer`: NVIDIA driver for Ollama with CUDA (automatic if a card is detected) |
+| `--developer` | Developer mode: a Terminal, git and the chosen tools, inside an isolated box (`milvagoos-box`) that only sees `~/Dev`; the dock gets Terminal and VS Code. In the graphical installer, ticking the box opens the "Development tools" screen. See [Developer mode tools](#developer-mode-tools) |
+| `--dev-tools LIST` | With `--developer`: these tools only, separated by commas (`""`: none). Without this option: all of them, except `docker` and `k3s` |
+| `--nvidia` | With `--developer`: NVIDIA driver for Ollama with CUDA (automatic if a card is detected and Ollama is among the tools) |
 | `--identity entra:DOMAIN` | Microsoft Entra ID work accounts: each person signs in with an address from the domain, no local account. Stateless, TPM 2.0 required, Internet at each person's first login. Not yet compatible with `--developer`. See [Work accounts](#work-accounts-microsoft-entra-id) |
 | `--soft-keys` | With `--identity`, for a TPM that cannot hold the sign-in keys (often a VM's): kept on disk, encrypted by a secret only that TPM opens |
 | `--name NAME` | Machine name on the network (default `milvagoos`) |
@@ -80,6 +81,40 @@ Reserved for advanced install (command line, "Advanced install" boot entry): cus
 the firewall blocks the rest). Full help: `milvagoos-install --help`.
 
 ![Installer](docs/installer.png)
+
+### Developer mode tools
+
+On the "Development tools" screen everything is ticked except k3s: untick what is not needed, and
+pick the container engine from a list (Podman, Docker or none). The names in the first column are
+the ones `--dev-tools` takes.
+
+| Name | Content | Source |
+|---|---|---|
+| `code`, `vim`, `neovim` | Visual Studio Code, Vim, Neovim | Microsoft's signed repository; Debian |
+| `c`, `python`, `go`, `rust`, `java` | gcc, gdb and cmake; venv, pip and pipx; Go; rustc and cargo; OpenJDK 21 | Debian |
+| `node`, `dotnet` | Node.js 24 with npm; .NET 10 SDK | Signed repositories of NodeSource and Microsoft |
+| `podman` or `docker` | The container engine, one of the two: Podman, with the `docker` and compose commands, or Docker's engine without root rights (rootless), with compose and buildx. Not Docker Desktop | Debian |
+| `kubectl`, `helm`, `k9s` | Kubernetes clients | Signed repositories of Kubernetes and Helm; k9s: a file of its GitHub release and its SHA-256 sum |
+| `k3s` | A local Kubernetes, a service of the system. Unticked by default | A file of its GitHub release and its SHA-256 sum |
+| `opentofu`, `ansible`, `aws`, `azure`, `gcloud`, `gh` | OpenTofu, Ansible, AWS CLI, Azure CLI, Google Cloud CLI, GitHub CLI | Signed repositories of OpenTofu and Google; Debian for the others |
+| `db` | Clients: psql, mariadb, redis-cli, sqlite3 | Debian |
+| `shell` | tmux, ripgrep, fd, fzf, jq, htop, make | Debian |
+| `aicli` | Claude Code, Codex, Vibe CLI: those of the chosen assistants | Anthropic's signed repository; OpenAI's ChatGPT package; PyPI for the Vibe CLI (no signature) |
+| `ollama` | Local models | An archive of its GitHub release and its SHA-256 sum |
+
+- **Sources**: the key of each signed repository is pinned by its fingerprint when the image is
+  built, and only the packages named here are taken from it. A SHA-256 sum published next to a file
+  catches a damaged download, not a tampered release.
+- **Containers**: no system service and no administrator, the engine runs in a box of its own. A
+  container gets only what the box already has (`~/Dev`). Published ports listen on the machine,
+  the firewall keeps the network out. No control groups in the box: no memory or processor limit
+  per container, and no Kubernetes in containers (kind). On a stateless machine, images and
+  containers are gone at the next start, like everything else.
+- **k3s**: the only tool outside the box, it runs as root. The box holds the credentials of the
+  cluster's administrator: with k3s, whoever uses the box administers the machine. On a personal
+  machine its data is encrypted with the files and it starts when the session opens; on a stateless
+  machine it lives in memory (about 1 GB) and starts empty at each boot. Refused with `--gateway`.
+- **Updates**: with the system image, like everything else.
 
 ## Work accounts (Microsoft Entra ID)
 
@@ -123,7 +158,7 @@ Chosen in the installer ("Accounts of this machine", then the company domain) or
 
 | | Minimum | Note |
 |---|---|---|
-| **Disk** | **25 GB** | **40 GB with the NVIDIA driver** (developer mode). The installer refuses a smaller disk. It uses 16 GB for the system (28 GB with NVIDIA), the rest becomes the encrypted data partition: plan more to keep files, and much more for Ollama models. With work accounts, no data partition but a 256 MB partition for machine registration |
+| **Disk** | **25 GB** | **48 GB in developer mode**, with or without the NVIDIA driver. The installer refuses a smaller disk. It uses 16 GB for the system (36 GB in developer mode: the image there exceeds 4 GB with every tool, and three images sit side by side during an update), the rest becomes the encrypted data partition: plan more to keep files, and much more for Ollama models. With work accounts, no data partition but a 256 MB partition for machine registration |
 | Processor | x86-64 (amd64) | No ARM |
 | Memory | 4 GB | Value tested in a VM; 8 GB recommended for the browser and assistants open together |
 | Boot | BIOS or UEFI | Secure Boot supported (signed Debian bootloader) |
@@ -205,7 +240,8 @@ config/
                             kept settings, work identity
     usr/local/bin/          session, compositor, login screen, settings, theme, widgets,
                             developer box
-    usr/share/milvagoos/    theme, palette, translated strings, GRUB menu, brand
+    usr/share/milvagoos/    theme, palette, translated strings, GRUB menu, brand,
+                            list of the developer mode tools (devtools.sh)
     etc/                    nftables firewall, sysctl hardening, PAM, polkit, Chrome policies,
                             managed Claude Code settings
 docs/                       README screenshots
@@ -217,9 +253,9 @@ docs/                       README screenshots
    (`milvagoos-installer`), the desktop to try without installing (`milvagoos-live`), or a root
    console for the advanced install.
 2. **Install** (`milvagoos-install`): GPT disk (BIOS boot, EFI, 16 GiB system with two
-   image slots, then encrypted data, or identity partition with work accounts), then
-   `milvagoos-provision` installs Chrome and the chosen assistants from the vendors'
-   repositories.
+   image slots, 36 GiB in developer mode, then encrypted data, or identity partition with work
+   accounts), then `milvagoos-provision` installs Chrome, the chosen assistants and the developer
+   mode tools from the vendors' repositories.
 3. **Session, local account** (`milvagoos-session`): Wayfire starts from the console
    (`milvagoos-compositor`), `milvagoos-setup` shows the login screen; the password goes
    through the `milvagoos-unlock` service, the only root entry point reachable by the user, which
@@ -239,6 +275,9 @@ does not replace an organization's own decisions about which AI tools to allow.
 
 - Tested in a virtual machine only: Wi-Fi, security keys, printers and the NVIDIA card
   remain to be validated on real hardware.
+- Developer mode: checked in a virtual machine (QEMU/KVM) with Podman, Docker and k3s. Not tried:
+  the NVIDIA driver on a real card, a system update with every tool installed (the size of the
+  system partition comes from a calculation), the firewall with k3s seen from another machine.
 - The fingerprint of the sealed image lives on the same disk until there is a boot chain
   signed by a MilvagoOS key.
 - Work accounts: machine registration is sealed to the TPM chip, not to the boot state

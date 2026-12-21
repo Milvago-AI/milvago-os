@@ -67,8 +67,9 @@ graphique, impression, Bluetooth, VPN et ONLYOFFICE sont cochés par défaut.
 | `--vpn` | WireGuard, OpenVPN, openconnect (Fortinet, Cisco AnyConnect, GlobalProtect, Ivanti) |
 | `--screenshare` | Partage d'écran en visioconférence |
 | `--bluetooth` | Périphériques Bluetooth (sinon le pilote est bloqué) |
-| `--developer` | Terminal, git, compilateurs, VS Code, Ollama, Podman, Claude Code / Codex (et Vibe CLI avec Mistral) en commandes du Terminal (le dock reçoit Terminal et VS Code), le tout dans une boîte isolée (`milvagoos-box`) qui ne voit que `~/Dev` |
-| `--nvidia` | Avec `--developer` : pilote NVIDIA pour Ollama en CUDA (automatique si une carte est détectée) |
+| `--developer` | Mode développeur : un Terminal, git et les outils choisis, dans une boîte isolée (`milvagoos-box`) qui ne voit que `~/Dev` ; le dock reçoit Terminal et VS Code. Dans l'installateur graphique, cocher la case ouvre l'écran « Outils de développement ». Voir [Outils du mode développeur](#outils-du-mode-développeur) |
+| `--dev-tools LISTE` | Avec `--developer` : ces outils seulement, séparés par des virgules (`""` : aucun). Sans cette option : tous, sauf `docker` et `k3s` |
+| `--nvidia` | Avec `--developer` : pilote NVIDIA pour Ollama en CUDA (automatique si une carte est détectée et qu'Ollama fait partie des outils) |
 | `--identity entra:DOMAINE` | Comptes d'entreprise Microsoft Entra ID : chacun se connecte avec une adresse du domaine, aucun compte local. Poste sans mémoire, TPM 2.0 obligatoire, Internet à la première connexion de chaque personne. Pas encore compatible avec `--developer`. Voir [Comptes d'entreprise](#comptes-dentreprise-microsoft-entra-id) |
 | `--soft-keys` | Avec `--identity`, pour une puce TPM qui ne peut pas garder les clés de connexion (souvent celle d'une VM) : gardées sur le disque, chiffrées par un secret que seule cette puce ouvre |
 | `--name NOM` | Nom de la machine sur le réseau (par défaut `milvagoos`) |
@@ -81,6 +82,41 @@ partitions personnalisées, `--ssh-key` (serveur SSH par clé uniquement) et `--
 `milvagoos-install --help`.
 
 ![Installateur](docs/installer.png)
+
+### Outils du mode développeur
+
+Sur l'écran « Outils de développement » tout est coché sauf k3s : on décoche ce qui ne sert pas, et
+on choisit le moteur de conteneurs dans une liste (Podman, Docker ou aucun). Les noms de la première
+colonne sont ceux que prend `--dev-tools`.
+
+| Nom | Contenu | Source |
+|---|---|---|
+| `code`, `vim`, `neovim` | Visual Studio Code, Vim, Neovim | Dépôt signé de Microsoft ; Debian |
+| `c`, `python`, `go`, `rust`, `java` | gcc, gdb et cmake ; venv, pip et pipx ; Go ; rustc et cargo ; OpenJDK 21 | Debian |
+| `node`, `dotnet` | Node.js 24 avec npm ; SDK .NET 10 | Dépôts signés de NodeSource et de Microsoft |
+| `podman` ou `docker` | Le moteur de conteneurs, un seul des deux : Podman, avec les commandes `docker` et compose, ou le moteur de Docker sans droits root (rootless), avec compose et buildx. Pas Docker Desktop | Debian |
+| `kubectl`, `helm`, `k9s` | Clients Kubernetes | Dépôts signés de Kubernetes et de Helm ; k9s : fichier de sa publication GitHub et sa somme SHA-256 |
+| `k3s` | Un Kubernetes local, service du système. Décoché par défaut | Fichier de sa publication GitHub et sa somme SHA-256 |
+| `opentofu`, `ansible`, `aws`, `azure`, `gcloud`, `gh` | OpenTofu, Ansible, AWS CLI, Azure CLI, Google Cloud CLI, GitHub CLI | Dépôts signés d'OpenTofu et de Google ; Debian pour les autres |
+| `db` | Clients psql, mariadb, redis-cli, sqlite3 | Debian |
+| `shell` | tmux, ripgrep, fd, fzf, jq, htop, make | Debian |
+| `aicli` | Claude Code, Codex, Vibe CLI : ceux des assistants choisis | Dépôt signé d'Anthropic ; paquet ChatGPT d'OpenAI ; PyPI pour Vibe CLI (aucune signature) |
+| `ollama` | Modèles locaux | Archive de sa publication GitHub et sa somme SHA-256 |
+
+- **Sources** : la clé de chaque dépôt signé est figée par son empreinte à la construction de
+  l'image, et seuls les paquets nommés ici en sont pris. Une somme SHA-256 publiée à côté d'un
+  fichier détecte un téléchargement abîmé, pas une publication trafiquée.
+- **Conteneurs** : ni service système ni administrateur, le moteur tourne dans une boîte à lui. Un
+  conteneur ne reçoit que ce que la boîte a déjà (`~/Dev`). Les ports publiés écoutent sur la
+  machine, le pare-feu garde le réseau dehors. Pas de groupes de contrôle dans la boîte : pas de
+  limite de mémoire ou de processeur par conteneur, et pas de Kubernetes dans des conteneurs (kind).
+  En poste sans mémoire, images et conteneurs disparaissent au démarrage suivant, comme le reste.
+- **k3s** : le seul outil hors de la boîte, il tourne en root. La boîte reçoit les identifiants de
+  l'administrateur du cluster : avec k3s, qui utilise la boîte administre la machine. En poste
+  personnel ses données sont chiffrées avec les fichiers et il démarre à l'ouverture de session ; en
+  poste sans mémoire il vit en mémoire (1 Go environ) et repart vide à chaque démarrage. Refusé avec
+  `--gateway`.
+- **Mises à jour** : avec l'image du système, comme tout le reste.
 
 ## Comptes d'entreprise (Microsoft Entra ID)
 
@@ -129,7 +165,7 @@ sont une option.
 
 | | Minimum | Remarque |
 |---|---|---|
-| **Disque** | **25 Go** | **40 Go avec le pilote NVIDIA** (mode développeur). L'installateur refuse un disque plus petit. Il prend 16 Go pour le système (28 Go avec NVIDIA), le reste devient la partition de données chiffrée : prévoir plus pour garder des fichiers, et nettement plus pour des modèles Ollama. Avec les comptes d'entreprise, pas de partition de données mais une partition de 256 Mo pour l'enregistrement de la machine |
+| **Disque** | **25 Go** | **48 Go en mode développeur**, avec ou sans pilote NVIDIA. L'installateur refuse un disque plus petit. Il prend 16 Go pour le système (36 Go en mode développeur : l'image y dépasse 4 Go avec tous les outils, et trois images cohabitent pendant une mise à jour), le reste devient la partition de données chiffrée : prévoir plus pour garder des fichiers, et nettement plus pour des modèles Ollama. Avec les comptes d'entreprise, pas de partition de données mais une partition de 256 Mo pour l'enregistrement de la machine |
 | Processeur | x86-64 (amd64) | Pas d'ARM |
 | Mémoire | 4 Go | Valeur testée en VM ; 8 Go conseillés pour le navigateur et les assistants ouverts ensemble |
 | Démarrage | BIOS ou UEFI | Secure Boot pris en charge (chargeur signé de Debian) |
@@ -211,7 +247,8 @@ config/
                             réglages gardés, identité d'entreprise
     usr/local/bin/          session, compositeur, écran de connexion, réglages, thème, widgets,
                             boîte développeur
-    usr/share/milvagoos/    thème, palette, chaînes traduites, menu GRUB, marque
+    usr/share/milvagoos/    thème, palette, chaînes traduites, menu GRUB, marque,
+                            liste des outils du mode développeur (devtools.sh)
     etc/                    pare-feu nftables, durcissement sysctl, PAM, polkit, politiques Chrome,
                             réglages gérés de Claude Code
 docs/                       captures d'écran du README
@@ -223,9 +260,9 @@ docs/                       captures d'écran du README
    (`milvagoos-installer`), le bureau à essayer sans installer (`milvagoos-live`), ou une console
    root pour l'installation avancée.
 2. **Installation** (`milvagoos-install`) : disque en GPT (BIOS boot, EFI, système 16 Gio avec deux
-   emplacements d'image, puis données chiffrées, ou partition d'identité avec les comptes
-   d'entreprise), puis `milvagoos-provision` installe Chrome et les assistants choisis depuis les
-   dépôts des éditeurs.
+   emplacements d'image, 36 Gio en mode développeur, puis données chiffrées, ou partition d'identité
+   avec les comptes d'entreprise), puis `milvagoos-provision` installe Chrome, les assistants
+   choisis et les outils du mode développeur depuis les dépôts des éditeurs.
 3. **Session, compte local** (`milvagoos-session`) : Wayfire démarre depuis la console
    (`milvagoos-compositor`), `milvagoos-setup` affiche l'écran de connexion ; le mot de passe passe
    par le service `milvagoos-unlock`, seul point d'entrée root accessible à l'utilisateur, qui ouvre
@@ -245,6 +282,10 @@ remplace pas les décisions d'une organisation sur les outils d'IA qu'elle autor
 
 - Testé en machine virtuelle uniquement : Wi-Fi, clés de sécurité, imprimantes et carte NVIDIA
   restent à valider sur du vrai matériel.
+- Mode développeur : vérifié en machine virtuelle (QEMU/KVM) avec Podman, Docker et k3s. Pas
+  essayé : le pilote NVIDIA sur une vraie carte, une mise à jour du système avec tous les outils
+  installés (la taille de la partition système vient d'un calcul), le pare-feu avec k3s vu depuis
+  une autre machine.
 - L'empreinte de l'image scellée vit sur le même disque tant qu'il n'existe pas de chaîne de
   démarrage signée par une clé MilvagoOS.
 - Comptes d'entreprise : l'enregistrement de la machine est scellé à la puce TPM, pas à l'état du
