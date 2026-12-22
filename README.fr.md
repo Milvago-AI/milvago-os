@@ -172,7 +172,7 @@ sont une option.
 | Carte graphique | Aucune exigée | Rendu par le processeur sans 3D, plus lent |
 | TPM | 2.0, pour les comptes d'entreprise | Inutile sinon |
 | Réseau | Connexion Internet à l'installation | Chrome et les assistants sont téléchargés chez leurs éditeurs ; un proxy HTTP est accepté |
-| Support | Clé USB de 1 Go | L'ISO fait environ 730 Mo |
+| Support | Clé USB de 1 Go | L'ISO fait environ 800 Mo |
 
 ## Construire l'ISO
 

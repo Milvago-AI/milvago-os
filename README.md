@@ -165,7 +165,7 @@ Chosen in the installer ("Accounts of this machine", then the company domain) or
 | Graphics card | None required | CPU rendering without 3D, slower |
 | TPM | 2.0, for work accounts | Not needed otherwise |
 | Network | Internet connection at install time | Chrome and the assistants are downloaded from their vendors; an HTTP proxy is accepted |
-| Media | 1 GB USB stick | The ISO is about 730 MB |
+| Media | 1 GB USB stick | The ISO is about 800 MB |
 
 ## Build the ISO
 
