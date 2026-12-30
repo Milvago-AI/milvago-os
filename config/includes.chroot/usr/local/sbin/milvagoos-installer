@@ -28,7 +28,7 @@ form() { ask --form --width=560 --separator="$sep" "$@"; }
 message() { ask --width=460 --button=OK:0 --text="$1"; }
 escape() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 
-claude=TRUE openai=TRUE gemini=TRUE mistral=TRUE printing=TRUE bluetooth=TRUE vpn=TRUE screenshare=FALSE office=TRUE remote=FALSE developer=FALSE
+claude=TRUE openai=TRUE gemini=TRUE mistral=TRUE printing=TRUE bluetooth=TRUE vpn=TRUE screenshare=FALSE office=TRUE telegram=FALSE signal=FALSE remote=FALSE developer=FALSE
 timezone= mode=personal user= host=milvagoos password= root= disk= identity= domain= soft_keys=
 
 # 2: the network, as other installers ask it: which interface, an address from
@@ -198,15 +198,18 @@ while :; do
         ;;
     o)  answer=$(form --text="$(kicker "$L_I_KICKER")\n\n$(title "$L_I_OPTIONS")\n$(note "$L_I_OPTIONS_SUB")\n" \
             --field="$L_I_PRINT:CHK" "$printing" --field="$L_I_BT:CHK" "$bluetooth" --field="$L_I_VPN:CHK" "$vpn" --field="$L_I_SHARE:CHK" "$screenshare" --field="$L_I_OFFICE:CHK" "$office" \
+            --field="$L_I_TELEGRAM:CHK" "$telegram" --field="$L_I_SIGNAL:CHK" "$signal" \
             --field="$L_I_REMOTE:CHK" "$remote" --field="$L_I_DEV:CHK" "$developer" \
             --button="$L_BACK":1 --button="$L_NEXT":0) || { step=3; continue; }
-        IFS=$sep read -r printing bluetooth vpn screenshare office remote developer _ <<< "$answer"
+        IFS=$sep read -r printing bluetooth vpn screenshare office telegram signal remote developer _ <<< "$answer"
         options=()
         [[ $printing == TRUE ]] && options+=(--printing)
         [[ $bluetooth == TRUE ]] && options+=(--bluetooth)
         [[ $vpn == TRUE ]] && options+=(--vpn)
         [[ $screenshare == TRUE ]] && options+=(--screenshare)
         [[ $office == TRUE ]] && options+=(--office)
+        [[ $telegram == TRUE ]] && options+=(--telegram)
+        [[ $signal == TRUE ]] && options+=(--signal)
         [[ $remote == TRUE ]] && options+=(--remote)
         [[ $developer == TRUE ]] && options+=(--developer)
         if [[ $developer == TRUE ]]; then step=d; else step=a; fi

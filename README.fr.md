@@ -16,8 +16,8 @@ Comptes locaux ou comptes d'entreprise Microsoft Entra ID.
 ## Principes
 
 - **Surface d'attaque minimale** : pas de serveur X, pas de `sudo`, pas de SSH ; pas de gestionnaire
-  d'affichage hors comptes d'entreprise (greetd). Impression, Bluetooth, VPN et bureautique ne sont
-  pas dans la base : ce sont des options d'installation. Chaque paquet de la base est justifié dans
+  d'affichage hors comptes d'entreprise (greetd). Impression, Bluetooth, VPN, bureautique et
+  messageries ne sont pas dans la base : ce sont des options d'installation. Chaque paquet de la base est justifié dans
   [`config/package-lists/milvagoos.list.chroot`](config/package-lists/milvagoos.list.chroot).
 - **Ni navigateur ni assistant dans l'ISO** : l'installateur les télécharge chez leur éditeur,
   depuis des dépôts signés dont les clés sont vérifiées contre des empreintes épinglées au moment du
@@ -50,6 +50,7 @@ Comptes locaux ou comptes d'entreprise Microsoft Entra ID.
 | Poste sans mémoire | « Garder ces réglages » : langue, clavier et apparence, plus au choix le moteur de l'assistant rapide (jamais sa clé API), les imprimantes, les réseaux Wi-Fi et les profils VPN |
 | Confidentialité | Témoin micro / caméra / partage d'écran dans la barre de menu |
 | Clés USB et disques | Clés USB, cartes mémoire, CD et DVD apparaissent dans le gestionnaire de fichiers et s'ouvrent d'un clic, en lecture et écriture ; le disque de la machine reste caché. Pas de gravure |
+| Messageries | Telegram et Signal, chacune en option à l'installation, décochée par défaut ; leurs messages s'affichent en bulles, à l'aspect du bureau |
 | Langues | Anglais, français, espagnol, portugais ; claviers avec variante (`fr:bepo`, `us:intl`…) et écran de test |
 
 ![Menu du symbole](docs/menu.png)
@@ -63,6 +64,8 @@ graphique, impression, Bluetooth, VPN et ONLYOFFICE sont cochés par défaut.
 |---|---|
 | `--printing` | Impression et numérisation (appareils réseau et USB sans pilote) |
 | `--office` | ONLYOFFICE Desktop Editors |
+| `--telegram` | Telegram Desktop, depuis les rétroportages signés de Debian (plus ancienne que celle de Telegram) |
+| `--signal` | Signal Desktop, depuis le dépôt signé de Signal ; il se lie à l'application Signal d'un téléphone |
 | `--remote` | Bureau à distance Windows et RemoteApp (FreeRDP), sans partage de presse-papiers ni de dossiers |
 | `--vpn` | WireGuard, OpenVPN, openconnect (Fortinet, Cisco AnyConnect, GlobalProtect, Ivanti) |
 | `--screenshare` | Partage d'écran en visioconférence |
@@ -80,6 +83,12 @@ Réservé à l'installation avancée (ligne de commande, entrée de démarrage �
 partitions personnalisées, `--ssh-key` (serveur SSH par clé uniquement) et `--gateway IP:PORT`
 (tout le trafic forcé par un proxy, le pare-feu bloque le reste). Aide complète :
 `milvagoos-install --help`.
+
+Avec `--telegram` ou `--signal`, les nouveaux messages s'affichent en bulles en haut à droite pendant
+8 secondes environ, jamais sur l'écran verrouillé. Les autres applications peuvent s'en servir aussi. Chaque messagerie
+prend environ 400 Mo.
+
+![Bulles de messages, messages d'essai](docs/messages.png)
 
 ![Installateur](docs/installer.png)
 
@@ -280,12 +289,19 @@ docs/                       captures d'écran du README
 **MilvagoOS est en bêta.** Ce n'est pas un produit de conformité : il ne certifie rien et ne
 remplace pas les décisions d'une organisation sur les outils d'IA qu'elle autorise.
 
+- **Les postes installés avec la beta 1 ou la beta 2 ne reçoivent aucune mise à jour du système** : un
+  défaut réparé depuis, mais que la réparation ne peut pas atteindre à distance. Il faut les
+  réinstaller avec la beta 3 ou une version suivante ; l'installation efface le disque.
 - Testé en machine virtuelle uniquement : Wi-Fi, clés de sécurité, imprimantes et carte NVIDIA
   restent à valider sur du vrai matériel.
 - Mode développeur : vérifié en machine virtuelle (QEMU/KVM) avec Podman, Docker et k3s. Pas
   essayé : le pilote NVIDIA sur une vraie carte, une mise à jour du système avec tous les outils
   installés (la taille de la partition système vient d'un calcul), le pare-feu avec k3s vu depuis
   une autre machine.
+- Messageries : vérifiées en machine virtuelle jusqu'au code que chaque application fait scanner par
+  un téléphone, et avec des notifications d'essai ; aucun vrai compte connecté, aucun message ni appel
+  essayé. Sur un poste sans mémoire, il faut réassocier le téléphone à chaque démarrage. Pas encore de
+  mode « Ne pas déranger » : une bulle peut s'afficher pendant un partage d'écran.
 - L'empreinte de l'image scellée vit sur le même disque tant qu'il n'existe pas de chaîne de
   démarrage signée par une clé MilvagoOS.
 - Comptes d'entreprise : l'enregistrement de la machine est scellé à la puce TPM, pas à l'état du

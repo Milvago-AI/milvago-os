@@ -36,6 +36,8 @@ MilvagoOS advanced install
   ASSISTANT  claude openai gemini mistral, one or more
   OPTION     --printing      printing and scanning (driverless network and USB devices)
              --office        ONLYOFFICE Desktop Editors, for work without a connection
+             --telegram      Telegram Desktop
+             --signal        Signal Desktop (linked to the Signal app of a phone)
              --remote        Windows remote desktop and RemoteApp (FreeRDP)
              --vpn           VPN: WireGuard and OpenVPN files, and openconnect for
                              Fortinet, Cisco AnyConnect, GlobalProtect and Ivanti gateways
@@ -109,7 +111,7 @@ while [[ ${1:-} == --* ]]; do
         --network) network=1; shift ;;
         --proxy) proxy=${2:?--proxy needs http://HOST:PORT}; shift 2 ;;
         --no-proxy) noproxy=${2:?--no-proxy needs a list}; shift 2 ;;
-        --printing|--office|--remote|--bluetooth|--vpn|--screenshare|--developer|--nvidia) options+=("${1#--}"); shift ;;
+        --printing|--office|--telegram|--signal|--remote|--bluetooth|--vpn|--screenshare|--developer|--nvidia) options+=("${1#--}"); shift ;;
         --name) name=${2:?--name needs a name}; shift 2 ;;
         --identity) identity=${2:?--identity needs entra:DOMAIN}; shift 2 ;;
         --soft-keys) soft_keys=1; shift ;;

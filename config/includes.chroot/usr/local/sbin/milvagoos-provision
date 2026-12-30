@@ -12,6 +12,7 @@
 #         printing   printing and scanning      office  ONLYOFFICE Desktop Editors
 #         remote     Windows remote desktop     developer  the developer mode
 #         bluetooth  Bluetooth devices          vpn  VPN clients
+#         telegram   Telegram Desktop           signal  Signal Desktop
 #       /etc/milvagoos/devtools names the developer mode's tools (devtools.sh).
 #       /etc/milvagoos/identity (entra:DOMAIN) asks for company accounts: the
 #       people of that Microsoft Entra ID domain sign in, no local account does.
@@ -375,6 +376,22 @@ if opt office; then
     # say so (Chrome brings libnss3 today; not counted on).
     packages="$packages onlyoffice-desktopeditors libxcb-shape0 libnss3"
 fi
+# Telegram: Debian's own package. Debian 13 itself has none, its signed
+# backports do: apt takes from there only what Debian 13 lacks.
+# qtwayland5: without it the program looks for an X server, and there is none.
+# ponytail: Debian's version is well behind Telegram's; Telegram's own build is
+# an unsigned archive that updates itself, which a read-only system cannot run.
+if opt telegram; then
+    echo "deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] http://deb.debian.org/debian trixie-backports main" \
+        > /etc/apt/sources.list.d/backports.list
+    packages="$packages telegram-desktop qtwayland5"
+fi
+# Signal: its publisher's signed repository ("xenial" is its one suite, for
+# every Debian and Ubuntu).
+! opt signal || repo signal https://updates.signal.org/desktop/apt "xenial main" signal-desktop
+# A messenger needs something to show its message bubbles: mako, started and
+# dressed by milvagoos-theme.
+if opt telegram || opt signal; then packages="$packages mako-notifier"; fi
 # Windows remote desktop and RemoteApp: FreeRDP, started by milvagoos-remote.
 ! opt remote || packages="$packages freerdp3-x11"
 # Both are X11 programs: only these installs get an X server (Xwayland), which
@@ -709,6 +726,15 @@ if opt office; then
     } > $apps/mimeapps.list
     echo "$apps/milvagoos-office.desktop" >> /etc/milvagoos/dock
 fi
+if opt telegram; then
+    # Its launcher announces the name of its X11 window; the dock knows its
+    # windows by the Wayland one.
+    sed -e 's/^StartupWMClass=.*/StartupWMClass=org.telegram.desktop/' -e '/^DBusActivatable=/d' \
+        "$(launcher telegram-desktop)" > $apps/milvagoos-telegram.desktop
+    grep -qx 'StartupWMClass=org.telegram.desktop' $apps/milvagoos-telegram.desktop
+    echo "$apps/milvagoos-telegram.desktop" >> /etc/milvagoos/dock
+fi
+! opt signal || launcher signal-desktop >> /etc/milvagoos/dock
 if opt remote; then echo "$apps/milvagoos-remote.desktop" >> /etc/milvagoos/dock; else rm -f $apps/milvagoos-remote.desktop; fi
 if opt developer; then
     echo "$apps/milvagoos-terminal.desktop" >> /etc/milvagoos/dock

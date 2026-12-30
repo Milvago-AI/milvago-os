@@ -63,6 +63,9 @@ only https://packages.cloud.google.com/apt/doc/apt-key.gpg 35BAA0B33E9EB396F59CA
 # .NET: Microsoft's repository for Debian 13 is signed with its 2025 key, not
 # the one above.
 only https://packages.microsoft.com/keys/microsoft-2025.asc AA86F75E427A19DD33346403EE4D7792F748182B microsoft-2025
+# Signal: https://signal.org/download/linux gives the key's address, not its
+# fingerprint. Pinned: the one served on 2026-12-29.
+only https://updates.signal.org/desktop/apt/keys.asc DBA36B5181D0C816F630E889D980A17457F6FB06 signal
 rm -rf /root/.gnupg
 apt-get autoremove --purge -y
 apt-get clean
@@ -117,7 +120,7 @@ rm -rf /tmp/.local /tmp/.config
 update-initramfs -u
 lsinitramfs /initrd.img | grep -q libcryptsetup
 systemctl enable nftables.service milvagoos-installer.service milvagoos-advanced.service milvagoos-live.service \
-    milvagoos-unlock.socket milvagoos-ai.socket milvagoos-confirm.path milvagoos-update.timer milvagoos-kept.service
+    milvagoos-unlock.socket milvagoos-ai.socket milvagoos-confirm.service milvagoos-update.timer milvagoos-kept.service
 
 # Record what could be an entry point, for review after each build.
 {

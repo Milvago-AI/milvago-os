@@ -1,7 +1,13 @@
+# The compositor's socket appears when the desktop starts: good enough a sign
+# that this system image works. Any account's: the desktop's one account, or
+# with company accounts the sign-in screen's. Its number is the compositor's
+# choice (Wayfire takes wayland-1). Looked for every second: a systemd path unit
+# watches no folder that is not there yet, and /run/user/UID comes at sign-in.
 [Unit]
-Description=Mark the running MilvagoOS image as good
+Description=Mark the running MilvagoOS image as good once its desktop is up
 
 [Service]
-Type=oneshot
-RemainAfterExit=yes
-ExecStart=/usr/local/sbin/milvagoos-update confirm
+ExecStart=/bin/sh -c 'until ls /run/user/*/wayland-[0-9] > /dev/null 2>&1; do sleep 1; done; exec /usr/local/sbin/milvagoos-update confirm'
+
+[Install]
+WantedBy=multi-user.target

@@ -184,6 +184,14 @@ line() { printf '<child><object class="GtkSeparatorMenuItem" id="line%s"/></chil
 } > "$conf/bars.json"
 pkill -x waybar || true
 waybar -c "$conf/bars.json" -s "$conf/bars.css" > /dev/null 2>&1 &
+# Message bubbles, on installs with a messenger (milvagoos-provision). mako
+# reads its settings from one fixed place; asking it to read them again starts
+# it when it is not running (the message bus does).
+if [ -x /usr/bin/mako ]; then
+    mkdir -p "$HOME/.config/mako"
+    render mako.conf > "$HOME/.config/mako/config"
+    makoctl reload || true
+fi
 # The dock (milvagoos-dock): the launchers chosen at install, above the
 # windows, or out of the way until the pointer comes (Settings).
 render dock.css > "$conf/dock.css"

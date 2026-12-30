@@ -16,8 +16,8 @@ Local accounts or Microsoft Entra ID work accounts.
 ## Principles
 
 - **Minimal attack surface**: no X server, no `sudo`, no SSH; no display manager, except greetd
-  for work accounts. Printing, Bluetooth, VPN and office software are not in the base: they are
-  install options. Every package in the base is justified in
+  for work accounts. Printing, Bluetooth, VPN, office software and messengers are not in the base:
+  they are install options. Every package in the base is justified in
   [`config/package-lists/milvagoos.list.chroot`](config/package-lists/milvagoos.list.chroot).
 - **No browser and no assistant in the ISO**: the installer downloads them from their vendors,
   from signed repositories whose keys are checked against fingerprints pinned at build time, except
@@ -50,6 +50,7 @@ Local accounts or Microsoft Entra ID work accounts.
 | Stateless | "Keep these settings": language, keyboard and appearance, plus, as chosen, the quick assistant engine (never its API key), printers, Wi-Fi networks and VPN profiles |
 | Privacy | Microphone / camera / screen sharing indicator in the menu bar |
 | USB sticks and discs | USB sticks, memory cards, CDs and DVDs show in the file manager and open with a click, read and write; the machine's own disk stays hidden. No disc burning |
+| Messengers | Telegram and Signal, each an install option, unticked by default; their messages show as bubbles in the look of the desktop |
 | Languages | English, French, Spanish, Portuguese; keyboards with variants (`fr:bepo`, `us:intl`...) and a test screen |
 
 ![Symbol menu](docs/menu.png)
@@ -63,6 +64,8 @@ installer, printing, Bluetooth, VPN and ONLYOFFICE are checked by default.
 |---|---|
 | `--printing` | Printing and scanning (driverless network and USB devices) |
 | `--office` | ONLYOFFICE Desktop Editors |
+| `--telegram` | Telegram Desktop, from Debian's signed backports (older than Telegram's own build) |
+| `--signal` | Signal Desktop, from Signal's signed repository; it is linked to the Signal app of a phone |
 | `--remote` | Windows remote desktop and RemoteApp (FreeRDP), without clipboard or folder sharing |
 | `--vpn` | WireGuard, OpenVPN, openconnect (Fortinet, Cisco AnyConnect, GlobalProtect, Ivanti) |
 | `--screenshare` | Screen sharing in video conferences |
@@ -79,6 +82,11 @@ installer, printing, Bluetooth, VPN and ONLYOFFICE are checked by default.
 Reserved for advanced install (command line, "Advanced install" boot entry): custom partitions,
 `--ssh-key` (SSH server with key only) and `--gateway IP:PORT` (all traffic forced through a proxy,
 the firewall blocks the rest). Full help: `milvagoos-install --help`.
+
+With `--telegram` or `--signal`, new messages show as bubbles at the top right for about 8 seconds,
+never on the locked screen. Other applications can use them too. Each messenger takes about 400 MB.
+
+![Message bubbles, test messages](docs/messages.png)
 
 ![Installer](docs/installer.png)
 
@@ -273,11 +281,17 @@ docs/                       README screenshots
 **MilvagoOS is in beta.** It is not a compliance product: it does not certify anything, and it
 does not replace an organization's own decisions about which AI tools to allow.
 
+- **Machines installed from beta 1 or beta 2 get no system updates**: a defect repaired since, but the
+  repair cannot reach those machines by itself. Reinstall them from beta 3 or later; installing erases the disk.
 - Tested in a virtual machine only: Wi-Fi, security keys, printers and the NVIDIA card
   remain to be validated on real hardware.
 - Developer mode: checked in a virtual machine (QEMU/KVM) with Podman, Docker and k3s. Not tried:
   the NVIDIA driver on a real card, a system update with every tool installed (the size of the
   system partition comes from a calculation), the firewall with k3s seen from another machine.
+- Messengers: checked in a virtual machine up to the code each app asks a phone to scan, and with
+  test notifications; no real account signed in, no message or call tried. On a stateless machine
+  the phone has to be linked again at every start. There is no "do not disturb" yet: a bubble can
+  show while the screen is shared.
 - The fingerprint of the sealed image lives on the same disk until there is a boot chain
   signed by a MilvagoOS key.
 - Work accounts: machine registration is sealed to the TPM chip, not to the boot state

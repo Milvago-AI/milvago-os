@@ -52,7 +52,13 @@ tpm_keeps_keys() {
 tree_open() {
     tree_drop "$2"
     mkdir -p "$2" "$2.d/image" "$2.d/upper" "$2.d/work"
-    mount -o loop,ro "$1" "$2.d/image"
+    # A loop device of its own. "mount -o loop" reuses the one a file already
+    # has, and the running system's image is held by its seal (dm-verity): the
+    # mount fails, and every update with it. Detached at once: the device goes
+    # away with the mount.
+    tree_loop=$(losetup --find --show --read-only "$1") || return 1
+    mount -o ro "$tree_loop" "$2.d/image" || { losetup -d "$tree_loop"; return 1; }
+    losetup -d "$tree_loop"
     mount -t overlay overlay -o "lowerdir=$2.d/image,upperdir=$2.d/upper,workdir=$2.d/work" "$2"
     mount -t proc proc "$2/proc"
     mount --rbind /dev "$2/dev"
